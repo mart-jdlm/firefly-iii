@@ -9,6 +9,7 @@ import { renderFuture } from './future.js';
 import { renderInvest } from './invest.js';
 import { renderOverview } from './overview.js';
 import { renderRecurring } from './recurring.js';
+import { renderTrip } from './trip.js';
 import { renderReview } from './review.js';
 import { all, hooks, memo, nav, offline, page, resetFilters, sel, setAll, setMonth, setOffline, setPage, setRange, setSel } from './state.js';
 import { renderTransactions } from './transactions.js';
@@ -43,6 +44,7 @@ function renderPage(){
  else if(page==='invest')renderInvest();
  else if(page==='future')renderFuture();
  else if(page==='review')renderReview();
+ else if(page==='trip')renderTrip();
  else renderRecurring();
 }
 
@@ -60,7 +62,7 @@ async function load(refresh,keep){
  const was=keep&&all?all.months[sel].month:null;
  if(!keep)$('err').style.display='none';
  document.body.classList.add('loading');
- if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null}
+ if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null}
  setOffline(false);
  try{
   setAll(await json(`/api/data?months=24${refresh?'&refresh=1':''}`));

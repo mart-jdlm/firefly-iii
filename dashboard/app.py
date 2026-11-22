@@ -8,7 +8,7 @@ localhost) lists the Host names accepted, against DNS rebinding.
 
 The code is split by subject: `firefly` (API access, shared helpers), `figures` (monthly figures),
 `transactions` (search, categorising, quick add, alerts), `invest` (PEA, Yahoo Finance), `goals`
-(goals and piggy banks), `reviews` (monthly reviews), `ttlcache`. This file holds the HTTP server.
+(goals and piggy banks), `trip` (trip budget), `reviews` (monthly reviews), `ttlcache`. This file holds the HTTP server.
 """
 
 import datetime as dt
@@ -30,6 +30,7 @@ import goals
 import invest
 import reviews
 import transactions
+import trip
 import ttlcache
 
 
@@ -178,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, json.dumps(ttlcache.cached("bills", figures.bills_data)).encode(), "application/json")
             if url.path == "/api/goals":
                 return self.reply(200, json.dumps(ttlcache.cached("goals", goals.goals_data)).encode(), "application/json")
+            if url.path == "/api/trip":
+                return self.reply(200, json.dumps(ttlcache.cached("trip", trip.trip_data)).encode(), "application/json")
             if url.path == "/api/pea":
                 return self.reply(200, json.dumps(ttlcache.cached("pea", invest.pea_data)).encode(), "application/json")
             if url.path == "/api/history":

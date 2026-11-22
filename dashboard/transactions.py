@@ -22,7 +22,7 @@ def everyday_row(t: dict, group_id: str, everyday: set[str]) -> dict | None:
             "description": t["description"], "amount": firefly.money(t["amount"]),
             "category": t["category_name"], "budget": t["budget_name"],
             "source": t["source_name"], "destination": t["destination_name"],
-            "notes": t["notes"], "bill": t["bill_name"]}
+            "notes": t["notes"], "bill": t["bill_name"], "tags": t.get("tags") or []}
 
 
 def search_transactions(text: str) -> list[dict]:
@@ -38,6 +38,23 @@ def search_transactions(text: str) -> list[dict]:
             if row:
                 found.append(row)
     return sorted(found, key=lambda t: (t["date"], t["id"]), reverse=True)[:30]
+
+
+def tagged_transactions(tag: str) -> list[dict]:
+    """Every transaction carrying the tag `tag`, on any date, touching an everyday account."""
+    everyday = firefly.everyday_ids()
+    found, page = [], 1
+    while True:
+        body = firefly.api("/search/transactions", {"query": f'tag_is:"{tag.replace(chr(34), "")}"', "limit": 200, "page": page})
+        for group in body["data"]:
+            for t in group["attributes"]["transactions"]:
+                row = everyday_row(t, group["id"], everyday)
+                if row:
+                    found.append(row)
+        if page >= body["meta"]["pagination"]["total_pages"]:
+            break
+        page += 1
+    return sorted(found, key=lambda t: (t["date"], t["id"]), reverse=True)
 
 
 def month_transactions(month: str) -> list[dict]:

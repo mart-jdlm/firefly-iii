@@ -5,11 +5,11 @@ import { $, el } from './dom.js';
 import { page, sel, setMonth, all } from './state.js';
 import { togglePrivate } from './privacy.js';
 
-const GO = { o: 'overview', p: 'assets', b: 'budget', t: 'transactions', l: 'invest', a: 'future', m: 'review', r: 'recurring' };
+const GO = { o: 'overview', p: 'assets', b: 'budget', t: 'transactions', l: 'invest', a: 'future', v: 'trip', m: 'review', r: 'recurring' };
 const KEYS = [
   [['n'], 'Ajouter une transaction'],
   [['/', 'Ctrl K'], 'Rechercher'],
-  [['g', 'puis o p b t l a m r'], 'Aller à une page : vue d\'ensemble, patrimoine, budget, transactions, placements, avenir, bilan, récurrent'],
+  [['g', 'puis o p b t l a v m r'], 'Aller à une page : vue d\'ensemble, patrimoine, budget, transactions, placements, avenir, voyage, bilan, récurrent'],
   [['←', '→'], 'Mois précédent ou suivant (Budget et Transactions)'],
   [['h'], 'Masquer ou afficher les montants'],
   [['?'], 'Cette aide'],

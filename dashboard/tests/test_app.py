@@ -24,7 +24,7 @@ os.environ.setdefault("FIREFLY_TOKEN", "test-token")
 os.environ["DASHBOARD_ALLOWED_HOSTS"] = "cairn.test"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import app  # noqa: E402
-import figures, firefly, goals, invest, reviews, transactions, ttlcache  # noqa: E402
+import figures, firefly, goals, invest, reviews, transactions, trip, ttlcache  # noqa: E402
 
 TODAY = datetime.date(2026, 11, 17)
 
@@ -42,7 +42,7 @@ FAKE_DT = types.SimpleNamespace(date=FakeDate, datetime=datetime.datetime, timed
 def fake_dt():
     """Every module reads the date through its own `dt`: today is TODAY in all of them."""
     with contextlib.ExitStack() as stack:
-        for module in (app, figures, firefly, goals, invest, reviews, transactions, ttlcache):
+        for module in (app, figures, firefly, goals, invest, reviews, transactions, trip, ttlcache):
             if hasattr(module, "dt"):
                 stack.enter_context(mock.patch.object(module, "dt", FAKE_DT))
         yield
@@ -401,6 +401,54 @@ class GoalsTests(unittest.TestCase):
         apport = goals["Apport"]
         self.assertFalse(apport["editable"]); self.assertEqual(apport["balance"], 2000.0)
         self.assertGreater(apport["pace"], 0)                    # balance grew 1000 over the window
+
+
+class TripTests(unittest.TestCase):
+    CFG = {"name": "Japon", "start": datetime.date(2027, 1, 29), "end": datetime.date(2027, 2, 19), "budget": 2200.0, "tag": "japon", "piggy": ""}
+
+    def row(self, id, date, amount, type="withdrawal", bill=None, category="Voyage"):
+        return {"id": id, "date": date, "type": type, "amount": amount, "bill": bill, "category": category, "description": f"t{id}"}
+
+    def test_counts_trip_withdrawals_and_tagged_bookings_but_not_bills_or_untagged_deposits(self):
+        flights = self.row(1, "2026-12-01", 800)
+        refund = self.row(2, "2026-12-20", 100, "deposit")
+        in_trip = [self.row(3, "2027-02-01", 60), self.row(4, "2027-02-02", 40, bill="Netflix"),
+                   self.row(5, "2027-02-02", 500, "deposit", category="Salaire"), self.row(6, "2027-02-03", 20, "transfer"),
+                   flights, self.row(7, "2027-02-10", 30, "withdrawal", bill="Gym")]
+        rows = trip.count_rows(self.CFG, in_trip, [flights, refund])
+        self.assertEqual({r["id"]: r["amount"] for r in rows}, {1: 800.0, 2: -100.0, 3: 60.0})
+        self.assertEqual({r["id"] for r in rows if r["booked"]}, {1, 2})
+
+    def test_figures_before_during_after(self):
+        rows = trip.count_rows(self.CFG, [self.row(3, "2027-02-01", 150), self.row(4, "2027-02-02", 50)], [self.row(1, "2026-12-01", 1000)])
+        before = trip.figures(self.CFG, rows, datetime.date(2027, 1, 1))
+        self.assertEqual((before["status"], before["days_to_go"], before["booked"], before["remaining"]), ("before", 28, 1000.0, 1000.0))
+        self.assertEqual(before["daily_budget"], round(1200 / 22, 2))
+        during = trip.figures(self.CFG, rows, datetime.date(2027, 2, 2))
+        self.assertEqual((during["status"], during["day"], during["onsite"], during["today_spent"]), ("during", 5, 200.0, 50.0))
+        self.assertEqual(during["today_allowance"], round((2200 - 1150) / 18, 2))
+        self.assertEqual(during["ahead"], round(200 - 1200 / 22 * 5, 2))  # under the planned pace
+        self.assertEqual(during["projected"], round(1000 + 200 / 5 * 22, 2))
+        self.assertEqual([s["spent"] for s in during["series"][:6]], [0.0, 0.0, 0.0, 150.0, 200.0, None])
+        self.assertEqual(during["series"][-1]["target"], 1200.0)
+        self.assertEqual(during["categories"], [["Voyage", 1200.0]])
+        after = trip.figures(self.CFG, rows, datetime.date(2027, 3, 1))
+        self.assertEqual((after["status"], after["day"], after["spent"]), ("after", 22, 1200.0))
+
+    def test_read_trip_validates_the_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "voyage.json")
+            with mock.patch.object(trip, "TRIP_FILE", path):
+                self.assertIsNone(trip.read_trip())
+                with open(path, "w") as f:
+                    json.dump({"start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "tag": "japon"}, f)
+                cfg = trip.read_trip()
+                self.assertEqual((cfg["name"], cfg["budget"], cfg["start"]), ("Voyage", 3000.0, datetime.date(2027, 1, 29)))
+                for bad in ({"start": "2027-02-19", "end": "2027-01-29", "budget": 1}, {"start": "x", "end": "y", "budget": 1}, {"start": "2027-01-29", "end": "2027-02-19", "budget": 0}):
+                    with open(path, "w") as f:
+                        json.dump(bad, f)
+                    with self.assertRaises(ValueError):
+                        trip.read_trip()
 
 
 class PiggyValidation(unittest.TestCase):
