@@ -86,13 +86,12 @@
      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span>Dépenses</div><div class="kpi" id="kSpend">—</div><span class="pill" id="dSpend">&nbsp;</span></div>
      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--accent)"></span>Épargne</div><div class="kpi" id="kSave">—</div><span class="pill" id="dSave">&nbsp;</span></div>
     </div>
-    <section class="card mb" id="yoy" hidden><h3>Comparé à l'an dernier</h3><p class="note" id="yoyNote">&nbsp;</p><div class="list yoy" id="yoyRows"></div></section>
-    <section class="card mb"><h3>Flux d'argent</h3>
-     <div class="sankey-wrap"><svg id="sankey" role="img" aria-label="Diagramme des flux : revenus, budgets et catégories de dépenses"></svg></div></section>
+    <h2 class="sect">Suivi du mois</h2>
+    <section class="card mb"><div class="card-head"><h3>Budgets du mois</h3><span class="note">Touchez ✎ pour modifier un plafond</span><button class="btn small" type="button" id="budAdd">＋ Budget</button></div><div class="list" id="budgets"><div class="skel"></div><div class="skel"></div></div></section>
     <section class="card mb" id="pace"><h3>Rythme des dépenses</h3><p class="note" id="paceNote">&nbsp;</p>
      <div class="chart"><canvas id="cPace" role="img" aria-label="Dépenses cumulées du mois comparées au mois précédent"></canvas></div>
      <div class="legend"><span><i style="background:var(--accent)"></i><span id="paceCur"></span></span><span><i style="background:var(--c7)"></i><span id="pacePrev"></span></span></div></section>
-    <section class="card mb"><div class="card-head"><h3>Budgets du mois</h3><span class="note">✎ pour changer un plafond.</span><button class="btn small" type="button" id="budAdd">＋ Budget</button></div><div class="list" id="budgets"><div class="skel"></div><div class="skel"></div></div></section>
+    <h2 class="sect">Où va l'argent</h2>
     <div class="two">
      <section class="card"><h3>Dépenses par catégorie</h3><p class="note" id="spendNote">&nbsp;</p>
       <div class="donut-wrap"><canvas id="cDonut" role="img" aria-label="Répartition des dépenses"></canvas><div class="mid"><b id="donutTotal"></b><span>dépensés</span></div></div>
@@ -102,6 +101,10 @@
       <section class="card" id="bigCard"><h3>Plus grosses dépenses</h3><div class="list" id="bigRows"></div></section>
      </div>
     </div>
+    <section class="card mb"><h3>Flux d'argent</h3>
+     <div class="sankey-wrap"><svg id="sankey" role="img" aria-label="Diagramme des flux : revenus, budgets et catégories de dépenses"></svg></div></section>
+    <h2 class="sect">Comparaisons</h2>
+    <section class="card mb" id="yoy" hidden><h3>Comparé à l'an dernier</h3><p class="note" id="yoyNote">&nbsp;</p><div class="list yoy" id="yoyRows"></div></section>
     <section class="card mb"><h3>Revenus et dépenses</h3><p class="note">Cliquer sur un mois pour le détailler.</p>
      <div class="flow-chart"><canvas id="cFlow" role="img" aria-label="Revenus et dépenses par mois"></canvas></div>
      <div class="legend"><span><i style="background:var(--up)"></i>Revenus</span><span><i style="background:var(--c2)"></i>Dépenses</span></div></section>
@@ -186,7 +189,9 @@
    </section>
 
    <!-- Projets : stratégie -->
-   <section class="page" id="p-future" hidden>
+    <section class="page" id="p-future" hidden>
+     <div class="seg2 ptabs" id="pTabs" role="tablist" aria-label="Sections de la stratégie"><button type="button" data-t="plan" aria-pressed="true">Plan</button><button type="button" data-t="proj" aria-pressed="false">Projection</button><button type="button" data-t="profile" aria-pressed="false">Hypothèses</button></div>
+     <div data-ptab="plan">
     <section class="card mb">
      <div class="card-head"><h3>Synthèse</h3></div>
      <div class="pgrid">
@@ -210,7 +215,8 @@
      <h3>Actions recommandées</h3>
      <div class="recs" id="pRecs"><div class="skel"></div></div>
     </section>
-
+     </div>
+     <div data-ptab="proj" hidden>
     <section class="card mb">
      <div class="card-head"><h3>Projection du patrimoine</h3>
       <label class="ctrl chk" style="height:auto"><input id="pReal" type="checkbox" checked><span>En euros d'aujourd'hui</span></label></div>
@@ -231,7 +237,8 @@
      <div class="list" id="levers"></div>
      <div class="lsum" id="lSum"></div>
     </section>
-
+     </div>
+     <div data-ptab="profile" hidden>
     <section class="card mb" id="pProfileCard">
      <div class="card-head"><h3>Profil et hypothèses</h3></div>
      <form id="pForm" class="pform">
@@ -271,8 +278,8 @@
      </form>
      
     </section>
-
-   </section>
+     </div>
+    </section>
 
    <!-- Voyage -->
    <section class="page" id="p-trip" hidden>

@@ -64,7 +64,7 @@ function renderDiag(){
 function renderSteps(){
  $('pSteps').replaceChildren(...plan.steps.map(s=>{
   if(s.missing)return el('li',{className:'step todo'},[el('div',{className:'sh'},[el('b',{textContent:s.name}),el('span',{className:'pill warn',textContent:'À paramétrer'})]),
-   el('small',{},['Prix et année à renseigner ',el('a',{href:'#pProfileCard',textContent:'dans le profil',onclick:e=>{e.preventDefault();$('pProfileCard').scrollIntoView({behavior:'smooth'});$('pf_home_price').focus({preventScroll:true})}}),'.'])]);
+   el('small',{},['Prix et année à renseigner ',el('a',{href:'#pProfileCard',textContent:'dans le profil',onclick:e=>{e.preventDefault();setTab('profile');$('pf_home_price').focus()}}),'.'])]);
   const p=s.target?Math.min(1,s.current/s.target):0,done=p>=.999;
   const chance=s.chance!==undefined&&s.chance!==null?el('span',{className:'pill '+(s.chance>=.75?'up':s.chance>=.4?'warn':'down'),textContent:`${pc(s.chance)} de chances${s.key==='fi'?' dans l\'horizon':' à temps'}`}):done?el('span',{className:'pill up',textContent:'Atteint ✓'}):null;
   const track=el('div',{className:'track'},[el('span')]);track.firstChild.style.cssText=`width:${p*100}%;background:var(${done?'--up':'--accent'})`;
@@ -94,7 +94,7 @@ function renderProjection(){
   {label:'Historique',data:[...hist.map(h=>h.nw),...nulls(b.length-1)],borderColor:css('--fg'),borderWidth:2.5,pointRadius:0,pointHoverRadius:5,fill:false}]},
   options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
    plugins:{legend:{display:false},tooltip:{backgroundColor:css('--fg'),titleColor:css('--bg'),bodyColor:css('--bg'),padding:10,cornerRadius:10,filter:c=>c.parsed.y!==null,itemSort:(a,c)=>c.parsed.y-a.parsed.y,callbacks:{label:c=>` ${c.dataset.label} : ${eur(c.parsed.y)}`}}},
-   scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:9}},y:{grid:{color:css('--line')},border:{display:false},ticks:{color:css('--mute'),callback:v=>eur(v),maxTicksLimit:6}}}}});
+   scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:9}},y:{grid:{color:css('--line')},border:{display:false},ticks:{color:css('--mute'),callback:v=>compact(v),maxTicksLimit:6}}}}});
  const a=plan.assumptions;
  $('pProjNote').textContent=`${a.runs} scénarios · actions ${String(a.rate_pea).replace('.',',')} % (volatilité ${a.volatility} %) · livrets ${String(a.rate_livret).replace('.',',')} % · inflation ${String(a.inflation).replace('.',',')} % · `+(real?'euros constants':'euros courants');
  const years=[...new Set([1,5,10,20,a.years].filter(y=>y<=a.years))].slice(0,5),by=plan.profile.birth_year;
@@ -253,7 +253,18 @@ $('gForm').onsubmit=async e=>{e.preventDefault();$('gErr').textContent='';
   else await gPost({action:'create',name,account:$('gAcc').value,target,date});
   $('gForm').hidden=true;renderGoals()}catch(err){$('gErr').textContent='Impossible d\'enregistrer : '+err.message}};
 
+const compact=v=>v>=1e6?String(v/1e6).replace('.',',')+' M€':v>=1e3?Math.round(v/1e3)+' k€':v+' €';
+let ptab='plan';
+function setTab(t){
+ ptab=t;
+ document.querySelectorAll('#pTabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));
+ document.querySelectorAll('[data-ptab]').forEach(s=>s.hidden=s.dataset.ptab!==t);
+ window.scrollTo(0,0);
+}
+$('pTabs').onclick=e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.t)};
+
 export function renderFuture(){
+ setTab(ptab);
  renderPlan();
 }
 

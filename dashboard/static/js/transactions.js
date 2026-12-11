@@ -54,7 +54,8 @@ export async function renderTransactions(){
  if(fkey!==limitKey){limitKey=fkey;limit=PAGE}
  txShown=list;
  const spent=list.filter(t=>kind(t)==='expense').reduce((a,t)=>a+t.amount,0),got=list.filter(t=>kind(t)==='income').reduce((a,t)=>a+t.amount,0);
- $('txSum').replaceChildren(...(sp&&sp.range?[el('span',{textContent:`Du ${dshort(sp.range[0])} au ${dshort(sp.range[1])}`})]:[]),el('span',{},[el('b',{textContent:list.length}),' opération'+(list.length>1?'s':'')]),el('span',{},['Dépenses ',el('b',{textContent:eur(spent)})]),el('span',{},['Revenus ',el('b',{textContent:eur(got)})]));
+ const stat=(label,val,cls='')=>el('span',{className:'stat '+cls},[el('small',{textContent:label}),el('b',{textContent:val})]);
+ $('txSum').replaceChildren(stat(sp&&sp.range?`Du ${dshort(sp.range[0])} au ${dshort(sp.range[1])}`:'Opérations',String(list.length)),stat('Dépenses',eur(spent),'out'),stat('Revenus',eur(got),'in'),stat('Solde',(got-spent>0?'+':got-spent<0?'−':'')+eur(Math.abs(got-spent)),got-spent>=0?'in':'out'));
  if(!list.length){$('txList').replaceChildren(el('div',{className:'empty'},['Aucune transaction ne correspond',...(filtering()?[el('button',{className:'btn small',type:'button',textContent:'Effacer les filtres',onclick:()=>{resetFilters();renderTransactions()}})]:[])]));return}
  const byDay={},netDay={};list.slice(0,limit).forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
  list.forEach(t=>{netDay[t.date]=(netDay[t.date]||0)+(kind(t)==='expense'?-t.amount:kind(t)==='income'?t.amount:0)});

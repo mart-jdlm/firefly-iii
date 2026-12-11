@@ -43,7 +43,14 @@ export const skel=(n=3)=>Array.from({length:n},()=>el('div',{className:'skel'}))
 
 export function fail(box,msg,retry){box.replaceChildren(el('div',{className:'empty'},[msg,el('button',{className:'btn small',type:'button',textContent:'Réessayer',onclick:retry})]))}
 
-export function bubble(name,color){const b=el('div',{className:'bubble',textContent:icon(name)});if(color)b.style.background=color;return b}
+/* A letter on a tint taken from the name, so the same category or account always looks the same. */
+const TINTS=['--c1','--c2','--c3','--c4','--c5','--c6'];
+export function bubble(name,color){
+ const b=el('div',{className:'bubble',textContent:icon(name)});
+ const n=String(name||'?');let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))>>>0;
+ const v=TINTS[h%TINTS.length];
+ b.style.background=color||`color-mix(in srgb,var(${v}) 15%,transparent)`;b.style.color=`var(${v})`;
+ return b}
 
 export function spark(values,color){
  const w=96,h=30,min=Math.min(...values),max=Math.max(...values),span=(max-min)||1;

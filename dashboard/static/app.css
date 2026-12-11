@@ -650,3 +650,41 @@ button,input,select,textarea{font-family:inherit}
 .c-facts dt{font-size:12.5px;color:var(--mute);font-weight:600}
 .c-facts dd{margin:2px 0 0;font-weight:750;font-variant-numeric:tabular-nums}
 .c-facts div:nth-child(n+3){grid-column:1/-1}
+
+/* ===== Pages: Budget, Transactions, Stratégie ===== */
+.sect:first-child{margin-top:0}
+.ptabs{margin:0 0 20px;display:inline-flex}
+.ptabs button{padding:8px 20px;font-size:14px}
+
+/* Transactions */
+.toolbar{gap:10px}
+.toolbar select{appearance:none;-webkit-appearance:none;padding-right:34px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center;cursor:pointer;font-weight:600}
+.toolbar input[type=search]{padding-left:14px;font-weight:500}
+.toolbar input,.toolbar select{height:42px}
+.sumline{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.sumline .stat{display:flex;flex-direction:column;gap:2px}
+.sumline .stat small{font-size:12.5px;color:var(--mute);font-weight:600}
+.sumline .stat b{font-size:21px;font-weight:800;letter-spacing:-.03em;color:var(--fg)}
+.sumline .stat.in b{color:var(--up)}.sumline .stat.out b{color:var(--fg)}
+.day{position:sticky;top:0;z-index:2;background:var(--card);padding:14px 0 8px;margin-top:6px;border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.01em}
+.day:first-child{margin-top:0}
+.tx{padding:11px 12px;margin:0 -12px;border-radius:12px;transition:background .12s}
+.tx:hover{background:var(--soft)}
+.tx .name b{font-weight:650}
+.tx .amt{font-weight:800;font-size:15px}
+.tx .amt.in{color:var(--up)}
+.det{margin:0 0 8px 50px;border-radius:12px}
+
+/* Budget */
+.bud{padding:16px 0}
+.bud .row b{font-size:15px}
+.bud .row span{font-weight:700;color:var(--fg)}
+.track{height:10px}
+.bud .left{font-weight:600;font-size:13px}
+.two{align-items:start}
+.card .note:empty{display:none}
+
+/* Stratégie */
+.pgrid{align-items:center}
+.dtile{border-radius:14px}
+.rec{border-radius:14px}
