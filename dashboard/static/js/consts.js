@@ -6,6 +6,16 @@ export const GCOL=['--c2','--c4','--c5','--c6','--c7','--c3'];
 
 export const CATS=['--c1','--c2','--c3','--c4','--c5','--c6'];
 
-export const PAGES={overview:"Vue d'ensemble",assets:'Patrimoine',budget:'Budget',transactions:'Transactions',invest:'Placements',future:'Avenir',trip:'Voyage',recurring:'Récurrent',review:'Bilan mensuel'};
+/* The six sections of the menu and the pages (tabs) each one holds. A page keeps its own route (#/invest). */
+export const SECTIONS=[
+ {id:'overview',label:'Accueil',pages:[['overview','Accueil','Situation de vos finances']]},
+ {id:'assets',label:'Patrimoine',pages:[['assets','Comptes','Soldes, répartition et évolution de vos comptes'],['invest','Placements','PEA et assurance vie']]},
+ {id:'budget',label:'Budget',pages:[['budget','Mois','Revenus, dépenses et plafonds du mois'],['recurring','Abonnements','Prélèvements réguliers et leur coût']]},
+ {id:'transactions',label:'Transactions',pages:[['transactions','Transactions','Toutes les opérations, à rechercher et à classer']]},
+ {id:'goals',label:'Projets',pages:[['goals','Tirelires','Objectifs d\'épargne et progression'],['future','Stratégie','Répartition de l\'épargne et projection du patrimoine'],['trip','Voyage','Budget, réservations et dépenses du voyage']]},
+ {id:'review',label:'Bilans',pages:[['review','Bilans','Synthèse de chaque mois écoulé']]}];
+export const sectionOf=page=>SECTIONS.find(s=>s.pages.some(([k])=>k===page));
+/** Every page with its full name, e.g. "Patrimoine · Placements". */
+export const PAGES=Object.fromEntries(SECTIONS.flatMap(s=>s.pages.map(([k,n])=>[k,s.pages.length>1?`${s.label} · ${n}`:s.label])));
 
-export const ICONS=[[/abonnement/i,'🔁'],[/aide|famil/i,'🤝'],[/cadeau/i,'🎁'],[/course|alimentaire/i,'🛒'],[/hygi/i,'🧴'],[/int[ée]r[êe]t/i,'📈'],[/jeux/i,'🎲'],[/rembours/i,'↩️'],[/restaurant|fast/i,'🍔'],[/salaire/i,'💼'],[/sant[ée]/i,'🩺'],[/shopping/i,'🛍️'],[/sortie/i,'🎟️'],[/transport/i,'🚇'],[/vente/i,'🏷️'],[/virement/i,'💸'],[/voiture/i,'🚗'],[/voyage/i,'✈️'],[/autres/i,'📦']];
+export const SUBTITLE=Object.fromEntries(SECTIONS.flatMap(s=>s.pages.map(([k,,t])=>[k,t])));

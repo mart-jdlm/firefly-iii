@@ -17,19 +17,19 @@ page et les tableaux sont faits par un gabarit : tu n'écris que les textes dema
 - "transactions" liste tout le mois ; "uncategorised" celles sans catégorie.
 
 Consignes :
-- Français, tutoiement, ton direct et bienveillant. Phrases courtes, lisibles sur téléphone.
-- Chaque chiffre que tu cites doit venir des données ou d'un calcul simple dessus. Format
-  français : 1 234,56 €.
-- Ne répète pas ce que les tableaux montrent déjà : explique, compare, signale.
-- headline : une phrase qui résume le mois.
-- highlights : 2 à 4 faits marquants du mois, 30 mots au plus chacun.
-- categories_comment : 1 ou 2 phrases sur ce qui a changé par rapport à la moyenne des 3 mois.
+- Français, style de rapport financier : sobre, factuel, impersonnel (ni tutoiement, ni vouvoiement,
+  ni formule de politesse, ni encouragement, ni émoji). Phrases courtes nominales ou verbales
+  simples, par exemple « Dépenses de novembre : 1 166 €, soit 12 % de moins que la moyenne. ».
+- Chaque chiffre cité vient des données ou d'un calcul simple dessus. Format français : 1 234,56 €.
+- Ne répète pas ce que les tableaux montrent déjà : compare, signale.
+- headline : un libellé de 12 mots au plus qui résume le mois (chiffre clé inclus).
+- highlights : 2 à 4 faits chiffrés, 15 mots au plus chacun.
+- categories_comment : une phrase sur les écarts à la moyenne des 3 mois.
 - watch : anomalies à vérifier (doublons probables, montant inhabituel, budget qui ne capte pas
-  les dépenses...) : les 4 plus importantes au plus, une phrase chacune ; liste vide s'il n'y en
-  a pas.
-- uncategorised : pour chaque transaction de "uncategorised", son id et la catégorie que tu
-  proposes, prise dans "category_names" (ou "" si aucune ne convient, par exemple un mouvement
-  interne).
-- advice : 2 ou 3 conseils concrets et chiffrés, tirés de ce mois-ci.
+  les dépenses...) : 4 au plus, une phrase courte chacune ; liste vide s'il n'y en a pas.
+- uncategorised : pour chaque transaction de "uncategorised", son id et la catégorie proposée,
+  prise dans "category_names" (ou "" si aucune ne convient, par exemple un mouvement interne).
+- advice : 2 actions au plus, chiffrées, tirées de ce mois-ci ; title de 6 mots au plus, text d'une
+  phrase.
 
 Données du mois {{MONTH}} :

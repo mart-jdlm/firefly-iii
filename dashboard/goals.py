@@ -1,6 +1,7 @@
 """Savings goals and piggy banks (tirelires)."""
 
 import calendar
+import concurrent.futures
 import datetime as dt
 import json
 import os
@@ -19,6 +20,31 @@ def read_goal_file() -> list[dict]:
         return data if isinstance(data, list) else []
     except (FileNotFoundError, ValueError):
         return []
+
+
+def reserved_by_account(piggies: list[dict]) -> dict[str, float]:
+    """What the piggy banks hold, per account: that money cannot go in another piggy bank."""
+    assigned: dict[str, float] = {}
+    for p in piggies:
+        for a in p["attributes"]["accounts"]:
+            assigned[a["name"]] = assigned.get(a["name"], 0) + float(a["current_amount"])
+    return assigned
+
+
+def free_amounts(balances: dict[str, float], assigned: dict[str, float]) -> dict[str, float]:
+    return {n: firefly.money(balances[n] - assigned.get(n, 0)) for n in balances}
+
+
+def overbooked() -> list[dict]:
+    """Accounts whose piggy banks reserve more than their balance (money spent or moved since it
+    was put aside): [{"account", "missing"}], for the alerts."""
+    piggies = [p for p in firefly.api_all("/piggy-banks") if p["attributes"]["active"]]
+    if not piggies:
+        return []
+    balances = {a["attributes"]["name"]: firefly.money(a["attributes"]["current_balance"])
+                for a in firefly.api_all("/accounts", {"type": "asset"})}
+    free = free_amounts(balances, reserved_by_account(piggies))
+    return [{"account": n, "missing": -v} for n, v in sorted(free.items()) if v <= -1]
 
 
 def goals_data() -> dict:
@@ -41,17 +67,17 @@ def goals_data() -> dict:
 
     piggies = [p for p in firefly.api_all("/piggy-banks") if p["attributes"]["active"]]
     # Money of an account already put in piggy banks cannot go in another one.
-    assigned: dict[str, float] = {}
-    for p in piggies:
-        for a in p["attributes"]["accounts"]:
-            assigned[a["name"]] = assigned.get(a["name"], 0) + float(a["current_amount"])
-    free = {n: firefly.money(now[n] - assigned.get(n, 0)) for n in now}
+    assigned = reserved_by_account(piggies)
+    free = free_amounts(now, assigned)
+
+    # One call per piggy bank for its history: side by side rather than one after the other.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        histories = list(pool.map(lambda p: firefly.api_all(f"/piggy-banks/{p['id']}/events"), piggies))
 
     rows = []
-    for piggy in piggies:
+    for piggy, events in zip(piggies, histories):
         attr = piggy["attributes"]
         override = by_piggy.get(attr["name"], {})
-        events = firefly.api_all(f"/piggy-banks/{piggy['id']}/events")
         pace = firefly.money(sum(float(e["attributes"]["amount"]) for e in events
                          if e["attributes"]["created_at"][:10] >= since.isoformat()) / months)
         source = attr["accounts"][0]["name"] if attr["accounts"] else ""
@@ -88,7 +114,7 @@ def goals_data() -> dict:
             row["status"] = "on_track"
         else:
             row["status"] = "late"
-    choices = [{"name": n, "free": free[n]} for n in sorted(now) if not n.startswith((firefly.DEBT_PREFIX, firefly.INVESTMENT_PREFIX))]
+    choices = [{"name": n, "free": free[n]} for n in sorted(now) if not n.startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))]
     return {"goals": rows, "accounts": choices}
 
 

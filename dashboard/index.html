@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cairn">
+<link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <script>try{var t=localStorage.getItem("cairn-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head><body>
@@ -16,29 +17,27 @@
 <div class="shell">
  <aside class="side">
   <div class="logo"><img class="mark" src="/logo.svg" alt="" width="30" height="30"><b>Cairn</b></div>
-  <nav id="nav">
-   <a href="#/overview" data-page="overview"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Vue d'ensemble</span></a>
+  <nav id="nav" aria-label="Rubriques">
+   <a href="#/overview" data-page="overview"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Accueil</span></a>
    <a href="#/assets" data-page="assets"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M3 13h18"/></svg><span>Patrimoine</span></a>
    <a href="#/budget" data-page="budget"><svg viewBox="0 0 24 24"><path d="M12 3v9h9a9 9 0 1 1-9-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg><span>Budget</span><i class="badge" hidden></i></a>
    <a href="#/transactions" data-page="transactions"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>Transactions</span></a>
-   <a href="#/invest" data-page="invest"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Placements</span></a>
-   <a href="#/future" data-page="future"><svg viewBox="0 0 24 24"><path d="M4 21V4"/><path d="M4 5h13l-2.5 4L17 13H4"/></svg><span>Avenir</span></a>
-   <a href="#/trip" data-page="trip"><svg viewBox="0 0 24 24"><path d="M10.5 13.5L3 11l1.5-1.5 9 .5 4-4a2 2 0 0 1 3 3l-4 4 .5 9L19 23l-2.5-7.5L12 20l-.5-3z" transform="translate(-1 -2) scale(.95)"/></svg><span>Voyage</span></a>
-   <a href="#/review" data-page="review"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/></svg><span>Bilan</span></a>
-   <a href="#/recurring" data-page="recurring"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><span>Récurrent</span></a>
+   <a href="#/goals" data-page="goals"><svg viewBox="0 0 24 24"><path d="M4 21V4"/><path d="M4 5h13l-2.5 4L17 13H4"/></svg><span>Projets</span></a>
+   <a href="#/review" data-page="review"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/></svg><span>Bilans</span></a>
   </nav>
-  <div class="side-foot"><span id="stamp"></span><span class="tools"><button class="icon" id="helpBtn" title="Raccourcis clavier (?)" aria-label="Raccourcis clavier" aria-keyshortcuts="?">?</button><button class="icon" id="themeBtn" title="Thème" aria-label="Thème"></button><button class="icon" id="refresh" title="Actualiser" aria-label="Actualiser">↻</button></span></div>
+  <div class="side-foot"><span id="stamp"></span><span class="tools"><button class="icon" id="helpBtn" title="Raccourcis clavier (?)" aria-label="Raccourcis clavier" aria-keyshortcuts="?">?</button><button class="icon" id="themeBtn" title="Thème" aria-label="Thème"></button></span></div>
  </aside>
 
  <div class="content">
   <header class="bar">
-   <h1 id="pageTitle">Vue d'ensemble</h1>
+   <div class="ttl"><h1 id="pageTitle">Accueil</h1><p id="pageSub"></p></div>
    <div class="nav" id="monthnav" hidden><button class="icon" id="prev" aria-label="Mois précédent">‹</button><b id="selLabel"></b><button class="icon" id="next" aria-label="Mois suivant">›</button></div>
    <button class="icon add" id="addBtn" style="margin-left:auto" title="Ajouter une dépense (n)" aria-label="Ajouter une transaction" aria-keyshortcuts="n"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-   <button class="icon" id="privBtn" aria-pressed="false" title="Masquer les montants" aria-label="Masquer les montants">👁</button>
+   <button class="icon" id="privBtn" aria-pressed="false" title="Masquer les montants" aria-label="Masquer les montants"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
    <button class="icon" id="searchBtn" title="Rechercher (Ctrl+K)" aria-label="Rechercher" aria-keyshortcuts="Control+K"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
-   <button class="icon mobile-only" id="refreshM" title="Actualiser" aria-label="Actualiser">↻</button>
+   <button class="icon" id="refresh" title="Actualiser" aria-label="Actualiser">↻</button>
   </header>
+  <nav class="subnav" id="subnav" aria-label="Sections de la rubrique" hidden></nav>
   <div id="err" role="alert"></div>
   <div id="offline" role="status" hidden>Hors ligne : ces chiffres sont ceux de la dernière connexion.</div>
 
@@ -56,7 +55,6 @@
     </div>
     <div id="ovCards">
      <section class="card" id="alerts" data-card="alerts" hidden><h3>Alertes</h3><div class="list" id="alertList"></div></section>
-     <section class="card" data-card="split"><h3>Répartition</h3><div class="seg" id="seg"></div><div class="list" id="groups"></div></section>
      <section class="card" data-card="insights"><h3>À retenir</h3><div class="list insights" id="insights"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></section>
      <section class="card" data-card="bills"><h3>Prochains prélèvements</h3><div class="list" id="ovBills"><div class="skel"></div><div class="skel"></div></div></section>
     </div>
@@ -71,7 +69,7 @@
      <div class="card tile"><div class="tag">Autonomie</div><div class="kpi" id="aRunway">—</div><span class="pill" id="aRunwayD">&nbsp;</span></div>
     </div>
     <div class="two">
-     <section class="card"><h3>Allocation</h3><p class="note">Part de chaque classe d'actifs.</p>
+     <section class="card"><h3>Allocation</h3>
       <div class="donut-wrap"><canvas id="cAlloc" role="img" aria-label="Allocation du patrimoine par classe d'actifs"></canvas><div class="mid"><b id="aTotal"></b><span>d'actifs</span></div></div>
       <div class="list" id="aAllocList"></div></section>
      <section class="card"><h3>Évolution des actifs</h3><p class="note" id="aEvoNote">&nbsp;</p>
@@ -89,22 +87,22 @@
      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--accent)"></span>Épargne</div><div class="kpi" id="kSave">—</div><span class="pill" id="dSave">&nbsp;</span></div>
     </div>
     <section class="card mb" id="yoy" hidden><h3>Comparé à l'an dernier</h3><p class="note" id="yoyNote">&nbsp;</p><div class="list yoy" id="yoyRows"></div></section>
-    <section class="card mb"><h3>Flux d'argent</h3><p class="note">D'où vient l'argent et où il va : revenus, budgets, puis catégories.</p>
+    <section class="card mb"><h3>Flux d'argent</h3>
      <div class="sankey-wrap"><svg id="sankey" role="img" aria-label="Diagramme des flux : revenus, budgets et catégories de dépenses"></svg></div></section>
     <section class="card mb" id="pace"><h3>Rythme des dépenses</h3><p class="note" id="paceNote">&nbsp;</p>
      <div class="chart"><canvas id="cPace" role="img" aria-label="Dépenses cumulées du mois comparées au mois précédent"></canvas></div>
      <div class="legend"><span><i style="background:var(--accent)"></i><span id="paceCur"></span></span><span><i style="background:var(--c7)"></i><span id="pacePrev"></span></span></div></section>
-    <section class="card mb"><h3>Budgets du mois</h3><p class="note">Plafonds définis dans Firefly III.</p><div class="list" id="budgets"><div class="skel"></div><div class="skel"></div></div></section>
+    <section class="card mb"><div class="card-head"><h3>Budgets du mois</h3><span class="note">✎ pour changer un plafond.</span><button class="btn small" type="button" id="budAdd">＋ Budget</button></div><div class="list" id="budgets"><div class="skel"></div><div class="skel"></div></div></section>
     <div class="two">
      <section class="card"><h3>Dépenses par catégorie</h3><p class="note" id="spendNote">&nbsp;</p>
       <div class="donut-wrap"><canvas id="cDonut" role="img" aria-label="Répartition des dépenses"></canvas><div class="mid"><b id="donutTotal"></b><span>dépensés</span></div></div>
       <div class="list" id="spendRows"></div></section>
      <div class="stack">
-      <section class="card"><h3>Revenus par source</h3><p class="note">D'où vient l'argent ce mois-ci.</p><div class="list" id="incomeRows"></div></section>
-      <section class="card" id="bigCard"><h3>Plus grosses dépenses</h3><p class="note">Les 5 plus importantes du mois. Un clic ouvre la transaction.</p><div class="list" id="bigRows"></div></section>
+      <section class="card"><h3>Revenus par source</h3><div class="list" id="incomeRows"></div></section>
+      <section class="card" id="bigCard"><h3>Plus grosses dépenses</h3><div class="list" id="bigRows"></div></section>
      </div>
     </div>
-    <section class="card mb"><h3>Revenus et dépenses</h3><p class="note">Cliquer sur un mois pour le détailler. L'épargne est la hausse du patrimoine net hors marché du PEA : l'argent emprunté à la famille la diminue.</p>
+    <section class="card mb"><h3>Revenus et dépenses</h3><p class="note">Cliquer sur un mois pour le détailler.</p>
      <div class="flow-chart"><canvas id="cFlow" role="img" aria-label="Revenus et dépenses par mois"></canvas></div>
      <div class="legend"><span><i style="background:var(--up)"></i>Revenus</span><span><i style="background:var(--c2)"></i>Dépenses</span></div></section>
    </section>
@@ -138,13 +136,17 @@
 
    <!-- Placements -->
    <section class="page" id="p-invest" hidden>
-    <div class="tiles">
-     <div class="card tile"><div class="tag">Valeur du PEA</div><div class="kpi" id="iValue">—</div><span class="pill" id="iDay">&nbsp;</span></div>
-     <div class="card tile"><div class="tag">Versements</div><div class="kpi" id="iInvested">—</div><span class="pill">argent déposé</span></div>
-     <div class="card tile"><div class="tag">Plus-value</div><div class="kpi" id="iGain">—</div><span class="pill" id="iGainPct">&nbsp;</span></div>
-    </div>
-    <section class="card mb share" id="iShare"><h3>Part du patrimoine investie</h3><p class="note" id="iShareNote">&nbsp;</p><div class="seg" id="iShareSeg"></div><div class="list" id="iShareRows"></div></section>
-    <section class="card mb"><h3>Valeur et versements</h3><p class="note">L'écart entre les deux courbes est ta plus-value (ou moins-value).</p>
+    <section class="card hero mb" id="iHero">
+     <div class="label">Total des placements</div>
+     <div class="big" id="iAll">—</div>
+     <div><span class="pill" id="iAllGain">&nbsp;</span><span class="when" id="iAllWhen"></span></div>
+     <div class="seg" id="iSplit"></div><div class="legend" id="iSplitLeg"></div>
+    </section>
+    <div class="contracts" id="iContracts"></div>
+    <section class="card mb"><div class="card-head"><h3>Évolution</h3><span class="note">Valeur de chaque contrat et total des versements</span></div>
+     <div class="chart"><canvas id="cPlace" role="img" aria-label="Valeur du PEA et de l'assurance vie, et versements cumulés"></canvas></div><div class="legend" id="iPlaceLeg"></div></section>
+    <h2 class="sect" id="iPeaTitle">PEA</h2>
+    <section class="card mb"><h3>Valeur, versements et indice de référence</h3>
      <div class="chart"><canvas id="cPea" role="img" aria-label="Valeur du PEA et versements cumulés"></canvas></div>
      <div class="legend"><span><i style="background:var(--accent)"></i>Valeur</span><span><i style="background:var(--c7)"></i>Versements</span><span id="iLegB" hidden><i style="background:var(--c3)"></i>Même argent en <span id="iLegBn"></span></span></div></section>
     <section class="card mb" id="iPerf"><h3>Performance</h3><p class="note" id="iPerfNote">&nbsp;</p><div class="list" id="iPerfRows"></div></section>
@@ -162,36 +164,13 @@
        <p class="note" id="iDivNote">&nbsp;</p><div class="list dv" id="iDivRows"></div></section>
      </div>
     </div>
-    <section class="card mb" id="iEmpty" hidden><h3>Comment suivre tes premiers titres</h3>
-     <p class="note">Ton PEA ne contient pour l'instant que des liquidités. Dès ton premier achat :</p>
-     <div class="list insights">
-      <div class="item"><div class="bubble">1</div><span class="name" style="white-space:normal">Note le <b>symbole Yahoo Finance</b> du titre ou de l'ETF (par exemple <b>CW8.PA</b> pour un ETF monde coté à Paris, en euros).</span></div>
-      <div class="item"><div class="bubble">2</div><span class="name" style="white-space:normal">Dis à l'assistant « j'ai acheté 2 CW8.PA et il me reste 3,20 € de liquidités », ou modifie <b>patrimoine/pea.txt</b> (modèle : pea.example.txt).</span></div>
-      <div class="item"><div class="bubble">3</div><span class="name" style="white-space:normal">La valorisation tourne chaque nuit : cette page affichera positions, variation du jour, répartition et plus-value.</span></div>
-     </div></section>
+    <section class="card mb" id="iEmpty" hidden><h3>PEA sans position</h3><p class="note">Seules des liquidités sont détenues. Positions : <b>patrimoine/pea.txt</b> (symbole Yahoo Finance et quantité), valorisées chaque nuit.</p></section>
    </section>
 
-   <!-- Avenir -->
-   <section class="page" id="p-future" hidden>
+   <!-- Projets : tirelires -->
+   <section class="page" id="p-goals" hidden>
     <section class="card mb">
-     <h3>Simulateur d'épargne</h3>
-     <p class="note">Choisis tes hypothèses : c'est une projection, pas une promesse. Les rendements passés ne préjugent pas des rendements futurs.</p>
-     <div class="ctrls">
-      <label class="ctrl"><span>Épargne par mois</span><div class="inp"><input id="fS" type="number" min="0" max="20000" step="10" inputmode="decimal"><em>€</em></div><small id="fSHint">&nbsp;</small></label>
-      <label class="ctrl"><span>Horizon : <b id="fYearsV"></b></span><input id="fYears" type="range" min="1" max="30" step="1"><small>jusqu'à <span id="fEnd"></span></small></label>
-      <label class="ctrl"><span>Part versée sur le PEA : <b id="fShareV"></b></span><input id="fShare" type="range" min="0" max="100" step="5"><small>le reste va sur les livrets</small></label>
-      <label class="ctrl"><span>Rendement des livrets</span><div class="inp"><input id="fRc" type="number" min="0" max="10" step="0.1" inputmode="decimal"><em>% / an</em></div><small>à ajuster selon le taux en vigueur</small></label>
-      <label class="ctrl"><span>Rendement du PEA</span><div class="inp"><input id="fRp" type="number" min="-10" max="20" step="0.5" inputmode="decimal"><em>% / an</em></div><small>scénarios : prudent −3 pts, optimiste +3 pts</small></label>
-      <label class="ctrl chk"><input id="fInfl" type="checkbox"><span>En euros d'aujourd'hui <small>(inflation 2 % par an)</small></span></label>
-     </div>
-     <div class="headline" id="fHead"></div>
-     <div class="chart tall"><canvas id="cFuture" role="img" aria-label="Projection du patrimoine net"></canvas></div>
-     <div class="legend"><span><i style="background:var(--fg)"></i>Historique</span><span><i style="background:var(--accent)"></i>Projection centrale</span><span><i style="background:var(--accent2);outline:1px solid var(--accent)"></i>Entre prudent et optimiste</span></div>
-     <div class="miles" id="fMiles"></div>
-    </section>
-
-    <section class="card mb">
-     <div class="chead"><h3 style="margin:0;flex:1">Objectifs et tirelires</h3><button class="btn" id="gNew" type="button">+ Nouvelle tirelire</button></div>
+     <div class="chead"><h3 style="margin:0;flex:1">Tirelires</h3><button class="btn" id="gNew" type="button">+ Nouvelle tirelire</button></div>
      <p class="note" id="gSummary">&nbsp;</p>
      <form class="gform" id="gForm" hidden>
       <input id="gName" placeholder="Nom (ex. Voyage au Japon)" maxlength="60" required>
@@ -202,40 +181,133 @@
       <small id="gErr" class="down"></small>
      </form>
      <div id="goals"><div class="skel"></div><div class="skel"></div></div>
-     <p class="note" style="margin-top:14px">Ce sont de vraies tirelires Firefly III : tout ce que tu fais ici apparaît dans Firefly et chez l'assistant, et inversement. Mettre de l'argent dans une tirelire le réserve sur le compte, sans le déplacer.</p>
+     
+    </section>
+   </section>
+
+   <!-- Projets : stratégie -->
+   <section class="page" id="p-future" hidden>
+    <section class="card mb">
+     <div class="card-head"><h3>Synthèse</h3></div>
+     <div class="pgrid">
+      <div class="score" id="pScore" aria-live="polite"></div>
+      <div><div class="split-title" id="pSplitT">Ce mois-ci</div><div class="split" id="pSplit"><div class="skel"></div></div><div class="split-leg" id="pSplitL"></div>
+       <div id="pAfter"></div></div>
+     </div>
     </section>
 
     <section class="card mb">
-     <h3>Leviers : où gagner de l'épargne</h3>
-     <p class="note" id="lNote">Moyenne de tes dépenses des 3 derniers mois complets. Choisis une réduction : elle s'ajoute au simulateur.</p>
+     <div class="card-head"><h3>Diagnostic</h3><p class="note">12 derniers mois complets</p></div>
+     <div class="diag" id="pDiag"><div class="skel"></div></div>
+    </section>
+
+    <section class="card mb">
+     <div class="card-head"><h3>Feuille de route</h3></div>
+     <ol class="steps" id="pSteps"><li class="skel"></li></ol>
+    </section>
+
+    <section class="card mb">
+     <h3>Actions recommandées</h3>
+     <div class="recs" id="pRecs"><div class="skel"></div></div>
+    </section>
+
+    <section class="card mb">
+     <div class="card-head"><h3>Projection du patrimoine</h3>
+      <label class="ctrl chk" style="height:auto"><input id="pReal" type="checkbox" checked><span>En euros d'aujourd'hui</span></label></div>
+     <p class="note" id="pProjNote">&nbsp;</p>
+     <div class="chart tall"><canvas id="cPlan" role="img" aria-label="Projection du patrimoine net : fourchette probable"></canvas></div>
+     <div class="legend"><span><i style="background:var(--fg)"></i>Historique</span><span><i style="background:var(--accent)"></i>Médiane</span><span><i style="background:var(--accent2);outline:1px solid var(--accent)"></i>8 chances sur 10 d'être dans cette zone</span></div>
+     <div class="miles" id="pMiles"></div>
+    </section>
+
+    <section class="card mb">
+     <div class="card-head"><h3>Tests de résistance</h3></div>
+     <div class="tscroll"><table class="stress" id="pStress"></table></div>
+    </section>
+
+    <section class="card mb">
+     <h3>Leviers d'épargne</h3>
+     
      <div class="list" id="levers"></div>
      <div class="lsum" id="lSum"></div>
     </section>
+
+    <section class="card mb" id="pProfileCard">
+     <div class="card-head"><h3>Profil et hypothèses</h3></div>
+     <form id="pForm" class="pform">
+      <fieldset><legend>Toi</legend>
+       <label class="ctrl"><span>Année de naissance</span><input id="pf_birth_year" type="number" min="1940" max="2012" inputmode="numeric"><small>Livret Jeune, âge aux étapes</small></label>
+       <label class="ctrl"><span>Situation</span><select id="pf_situation"></select></label>
+       <label class="ctrl"><span>Profil de risque</span><select id="pf_risk"><option value="prudent">Prudent : surtout des livrets</option><option value="equilibre">Équilibré : moitié actions</option><option value="dynamique">Dynamique : actions pour le long terme</option></select></label>
+      </fieldset>
+      <fieldset><legend>Après le stage</legend>
+       <label class="ctrl"><span>Début de l'emploi</span><input id="pf_job_start" type="month"><small>vide si inconnu</small></label>
+       <label class="ctrl"><span>Salaire net attendu</span><div class="inp"><input id="pf_job_net" type="number" min="0" step="50" inputmode="decimal"><em>€ / mois</em></div></label>
+       <label class="ctrl"><span>Dépenses prévues alors</span><div class="inp"><input id="pf_spend_after" type="number" min="0" step="50" inputmode="decimal"><em>€ / mois</em></div><small id="pf_spend_after_h">vide : dépenses actuelles + 25 %</small></label>
+      </fieldset>
+      <fieldset><legend>Épargne et réserve</legend>
+       <label class="ctrl"><span>Épargne mensuelle actuelle</span><div class="inp"><input id="pf_monthly" type="number" min="0" step="10" inputmode="decimal"><em>€</em></div><small id="pf_monthly_h">vide : calculée sur 12 mois</small></label>
+       <label class="ctrl"><span>Réserve de sécurité</span><div class="inp"><input id="pf_emergency_months" type="number" min="0" max="24" step="0.5" inputmode="decimal"><em>mois</em></div><small>vide : selon la situation et les revenus</small></label>
+      </fieldset>
+      <fieldset><legend>Résidence principale</legend>
+       <label class="ctrl chk"><input id="pf_home_enabled" type="checkbox"><span>Je prévois d'acheter</span></label>
+       <label class="ctrl"><span>Prix visé</span><div class="inp"><input id="pf_home_price" type="number" min="10000" step="5000" inputmode="decimal"><em>€</em></div></label>
+       <label class="ctrl"><span>Année d'achat</span><input id="pf_home_year" type="number" min="2026" max="2070" inputmode="numeric"></label>
+       <label class="ctrl"><span>Apport (hors frais)</span><div class="inp"><input id="pf_home_down_pct" type="number" min="0" max="100" step="1" inputmode="decimal"><em>% du prix</em></div><small>+ environ 7,5 % de frais de notaire</small></label>
+      </fieldset>
+      <fieldset><legend>Indépendance financière</legend>
+       <label class="ctrl chk"><input id="pf_fi_enabled" type="checkbox"><span>Je vise l'indépendance financière</span></label>
+       <label class="ctrl"><span>Dépenses à couvrir</span><div class="inp"><input id="pf_fi_spending" type="number" min="0" step="50" inputmode="decimal"><em>€ / mois</em></div><small>vide : dépenses prévues</small></label>
+       <label class="ctrl"><span>Taux de retrait</span><div class="inp"><input id="pf_fi_rate" type="number" min="2" max="6" step="0.25" inputmode="decimal"><em>% / an</em></div><small>3,5 % : prudent pour une longue période</small></label>
+      </fieldset>
+      <fieldset><legend>Hypothèses de marché</legend>
+       <label class="ctrl"><span>Taux des livrets</span><div class="inp"><input id="pf_rate_livret" type="number" min="0" max="10" step="0.1" inputmode="decimal"><em>% / an</em></div><small>à ajuster au taux du Livret A en vigueur</small></label>
+       <label class="ctrl"><span>Rendement des actions</span><div class="inp"><input id="pf_rate_pea" type="number" min="-5" max="15" step="0.5" inputmode="decimal"><em>% / an</em></div><small>médian, ETF monde : 6 % est prudent</small></label>
+       <label class="ctrl"><span>Volatilité</span><div class="inp"><input id="pf_volatility" type="number" min="0" max="40" step="1" inputmode="decimal"><em>% / an</em></div><small>ETF monde : 15 à 17 %</small></label>
+       <label class="ctrl"><span>Inflation</span><div class="inp"><input id="pf_inflation" type="number" min="0" max="10" step="0.1" inputmode="decimal"><em>% / an</em></div></label>
+       <label class="ctrl"><span>Horizon</span><div class="inp"><input id="pf_horizon" type="number" min="5" max="50" step="1" inputmode="numeric"><em>ans</em></div><small>limité à 70 ans</small></label>
+      </fieldset>
+      <div class="gbtns"><button class="btn primary" type="submit" id="pSave">Enregistrer et recalculer</button><small id="pErr" class="down" aria-live="polite"></small></div>
+     </form>
+     
+    </section>
+
    </section>
 
    <!-- Voyage -->
    <section class="page" id="p-trip" hidden>
-    <div id="tConfig" class="card mb" hidden><h3>Aucun voyage défini</h3>
-     <p class="note">Crée le fichier <code>patrimoine/voyage.json</code> (voir <code>voyage.example.json</code>) avec le nom, les dates, le budget et l'étiquette Firefly III du voyage.</p></div>
+    <div id="tConfig" class="card mb trip-empty" hidden><h3>Voyage</h3>
+     <p class="note">Destination, dates et budget.</p>
+     <button class="btn primary" type="button" id="tCreate">＋ Créer un voyage</button></div>
     <div id="tMain">
-     <div class="card hero mb">
-      <div class="label" id="tName">Voyage</div>
-      <div class="big" id="tLeft">—</div>
-      <div><span class="pill" id="tState">&nbsp;</span><span class="when" id="tWhen"></span></div>
-      <div class="bud"><div class="track" id="tTrack"><span></span></div><div class="left" id="tTrackNote">&nbsp;</div></div>
+     <div class="card hero mb trip-hero">
+      <div class="trip-head">
+       <div><div class="label" id="tDates">&nbsp;</div><h2 id="tName">Voyage</h2><button class="linkbtn" type="button" id="tEdit">✎ Modifier le voyage</button></div>
+       <div class="trip-count" id="tCount"><b>—</b><small>&nbsp;</small></div>
+      </div>
+      <div class="label" id="tBigLabel">&nbsp;</div>
+      <div class="big" id="tBig">—</div>
+      <p class="trip-sub" id="tBigSub">&nbsp;</p>
+      <button class="btn small" type="button" id="tSave" hidden>Mettre de côté</button>
+      <div class="bstack" id="tStack" role="img"></div>
+      <div class="bstack-leg" id="tStackLeg"></div>
      </div>
      <div class="tiles">
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--accent)"></span>Budget</div><div class="kpi" id="tBudget">—</div><span class="pill" id="tBudgetN">&nbsp;</span></div>
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c4)"></span>Réservé</div><div class="kpi" id="tBooked">—</div><span class="pill" id="tBookedN">&nbsp;</span></div>
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span>Sur place</div><div class="kpi" id="tOnsite">—</div><span class="pill" id="tOnsiteN">&nbsp;</span></div>
+      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c4)"></span>Réservations</div><div class="kpi" id="tBooked">—</div><span class="pill" id="tBookedN">&nbsp;</span></div>
+      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span><span id="tOnsiteL">Sur place</span></div><div class="kpi" id="tOnsite">—</div><span class="pill" id="tOnsiteN">&nbsp;</span></div>
+      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--accent)"></span>Reste du budget</div><div class="kpi" id="tLeft">—</div><span class="pill" id="tLeftN">&nbsp;</span></div>
      </div>
-     <section class="card mb" id="tPiggy" hidden><h3>Épargne du voyage</h3><p class="note" id="tPiggyNote">&nbsp;</p><div class="bud"><div class="track"><span id="tPiggyBar"></span></div></div></section>
-     <section class="card mb" id="tPace"><h3>Rythme sur place</h3><p class="note" id="tPaceNote">&nbsp;</p>
-      <div class="chart"><canvas id="cTrip" role="img" aria-label="Dépenses cumulées sur place comparées au rythme prévu"></canvas></div>
-      <div class="legend"><span><i style="background:var(--accent)"></i>Dépensé</span><span><i style="background:var(--c7)"></i>Rythme prévu</span></div></section>
+     <section class="card mb" id="tLodge"><div class="card-head"><h3>Hébergement</h3><span class="note" id="tLodgeNote"></span><button class="btn small" type="button" id="tLodgeAdd">＋ Ajouter un hébergement</button></div>
+      <div class="nights" id="tNights" aria-label="Les nuits du voyage"></div>
+      <div class="nights-leg"><span><i class="night paid"></i>Payée</span><span><i class="night unpaid"></i>Réservée, à payer</span><span><i class="night none"></i>Pas réservée</span></div>
+      <div id="tLodgeGaps"></div><div class="list" id="tStays"></div></section>
+     <section class="card mb" id="tEnv"><div class="card-head"><h3>Enveloppes</h3><span class="note" id="tEnvNote"></span><button class="btn small" type="button" id="tEnvAdd">＋ Enveloppe</button></div><div class="env-grid" id="tEnvRows"></div></section>
+     <section class="card mb" id="tPace" hidden><div class="card-head"><h3>Jour après jour</h3><span class="note" id="tPaceNote"></span></div>
+      <div class="chart"><canvas id="cTrip" role="img" aria-label="Dépenses de chaque jour sur place comparées au budget par jour"></canvas></div>
+      <div class="legend"><span><i style="background:var(--c2)"></i>Dépensé ce jour-là</span><span><i style="background:var(--down)"></i>Au-dessus du budget du jour</span><span><i style="background:var(--c7)"></i>Budget par jour</span></div></section>
      <div class="two">
-      <section class="card"><h3>Par catégorie</h3><p class="note">Réservations comprises.</p><div class="list" id="tCats"></div></section>
-      <section class="card"><h3>Dépenses du voyage</h3><p class="note" id="tRowsNote">&nbsp;</p><div class="list" id="tRows"></div></section>
+      <section class="card" id="tSide"><h3 id="tSideTitle">À prévoir</h3><p class="note" id="tSideNote">&nbsp;</p><div class="list" id="tSideRows"></div></section>
+      <section class="card"><div class="card-head"><h3>Dépenses du voyage</h3><button class="btn small" type="button" id="tRowsAdd">＋ Dépense</button></div><p class="note" id="tRowsNote">&nbsp;</p><div class="list" id="tRows"></div></section>
      </div>
     </div>
    </section>
@@ -248,11 +320,10 @@
      <div class="card tile"><div class="tag">Coût annuel</div><div class="kpi" id="rYear">—</div><span class="pill">estimation</span></div>
     </div>
     <div class="two">
-     <section class="card"><h3>Prochains prélèvements</h3><p class="note">Sur les 90 prochains jours.</p><div class="list" id="upcoming"></div></section>
-     <section class="card"><h3>Abonnements et factures</h3><p class="note">Équivalent mensuel de chaque abonnement.</p>
+     <section class="card"><h3>Prochains prélèvements</h3><div class="list" id="upcoming"></div></section>
+     <section class="card"><div class="card-head"><h3>Abonnements et factures</h3><button class="btn small" type="button" id="billAdd">＋ Abonnement</button></div>
       <div class="seg2 mb" id="bSort" role="group" aria-label="Tri"><button data-s="cost" aria-pressed="true">Coût</button><button data-s="name" aria-pressed="false">Nom</button><button data-s="freq" aria-pressed="false">Fréquence</button></div><div class="list" id="billList"></div></section>
     </div>
-    <section class="card mb"><h3>Objectifs</h3><p class="note">Tirelires Firefly III.</p><div class="list" id="piggies"></div></section>
    </section>
   </main>
  </div>
@@ -262,10 +333,10 @@
 
 <button class="fab" id="chatOpen" aria-label="Ouvrir l'assistant" title="Assistant"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Assistant</span></button>
 <aside class="chat" id="chat" hidden aria-label="Assistant">
- <header><div><b>Assistant</b><small>Pose une question sur tes finances</small></div>
+ <header><div><b>Assistant</b><small>Questions sur les finances</small></div>
   <div><button class="icon" id="chatNew" title="Nouvelle conversation" aria-label="Nouvelle conversation">+</button><button class="icon" id="chatClose" aria-label="Fermer">✕</button></div></header>
  <div class="msgs" id="msgs"></div>
- <form id="chatForm"><textarea id="chatQ" rows="1" placeholder="Écris ta question…" autocomplete="off"></textarea><button id="chatSend" aria-label="Envoyer">↑</button></form>
+ <form id="chatForm"><textarea id="chatQ" rows="1" placeholder="Question…" autocomplete="off"></textarea><button id="chatSend" aria-label="Envoyer">↑</button></form>
 </aside>
 <script src="/chart.js"></script>
 <script type="module" src="/js/main.js"></script>

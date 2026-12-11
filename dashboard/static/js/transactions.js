@@ -4,7 +4,12 @@ import { $, bubble, el, fail, skel } from './dom.js';
 import { clean, dlabel, esc, eur, eur2, mlabel, sign } from './format.js';
 import { NONE, all, filtering, isCurrent, memo, page, resetFilters, sel, txf } from './state.js';
 import { editor } from './edit.js';
-import { PERIODS, buildCsv, periodRange } from './logic.js';
+import { openTransaction } from './manage.js';
+import { PERIODS, buildCsv, filterTransactions, periodRange, txKind as kind } from './logic.js';
+
+/* Rows drawn at first: a long period can hold thousands, the rest comes with « Afficher plus ». */
+const PAGE=150;
+let limit=PAGE,limitKey='';
 
 /* The span shown: the selected month, a preset or two chosen dates. {key, url, range} or null (custom dates not chosen yet). */
 function span(){
@@ -33,7 +38,6 @@ export async function renderTransactions(){
   try{data=memo.tx[sp.key]=await json('/api/transactions?'+sp.url)}catch(e){fail($('txList'),'Impossible de charger les transactions',renderTransactions);return}}
  txKey=sp?sp.key:'';
  if(page!=='transactions'||(span()?.key||'')!==txKey)return;
- const kind=t=>t.type==='withdrawal'?'expense':t.type==='deposit'?'income':'transfer';
  const cats=[...new Set(data.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
  const fcat=$('fcat');
  const none=el('option',{value:NONE,textContent:'Sans catégorie'});
@@ -45,27 +49,31 @@ export async function renderTransactions(){
  if(txf.bud&&txf.bud!==NONE&&!buds.includes(txf.bud))fbud.append(el('option',{value:txf.bud,textContent:txf.bud}));
  fcat.value=txf.cat;fbud.value=txf.bud;$('q').value=txf.q;
  document.querySelectorAll('#ftype button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===txf.type));
- const q=txf.q.trim().toLowerCase();
- const list=data.filter(t=>(txf.type==='all'||kind(t)===txf.type)&&(!txf.cat||(txf.cat===NONE?!t.category:t.category===txf.cat))&&(!txf.bud||(txf.bud===NONE?!t.budget:t.budget===txf.bud))&&(!q||(t.description+' '+(t.category||'')+' '+(t.budget||'')).toLowerCase().includes(q)));
+ const list=filterTransactions(data,txf,NONE);
+ const fkey=[txKey,txf.q,txf.cat,txf.bud,txf.type].join('|');
+ if(fkey!==limitKey){limitKey=fkey;limit=PAGE}
  txShown=list;
  const spent=list.filter(t=>kind(t)==='expense').reduce((a,t)=>a+t.amount,0),got=list.filter(t=>kind(t)==='income').reduce((a,t)=>a+t.amount,0);
  $('txSum').replaceChildren(...(sp&&sp.range?[el('span',{textContent:`Du ${dshort(sp.range[0])} au ${dshort(sp.range[1])}`})]:[]),el('span',{},[el('b',{textContent:list.length}),' opération'+(list.length>1?'s':'')]),el('span',{},['Dépenses ',el('b',{textContent:eur(spent)})]),el('span',{},['Revenus ',el('b',{textContent:eur(got)})]));
  if(!list.length){$('txList').replaceChildren(el('div',{className:'empty'},['Aucune transaction ne correspond',...(filtering()?[el('button',{className:'btn small',type:'button',textContent:'Effacer les filtres',onclick:()=>{resetFilters();renderTransactions()}})]:[])]));return}
- const byDay={};list.forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
+ const byDay={},netDay={};list.slice(0,limit).forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
+ list.forEach(t=>{netDay[t.date]=(netDay[t.date]||0)+(kind(t)==='expense'?-t.amount:kind(t)==='income'?t.amount:0)});
  const out=[];
  Object.keys(byDay).sort().reverse().forEach(d=>{
-  const net=byDay[d].reduce((a,t)=>a+(kind(t)==='expense'?-t.amount:kind(t)==='income'?t.amount:0),0);
+  const net=netDay[d];
   out.push(el('div',{className:'day'},[el('span',{textContent:dlabel(d)}),el('span',{textContent:net?sign(net):''})]));
   byDay[d].forEach(t=>{
    const k=kind(t),amt=el('span',{className:'amt'+(k==='income'?' in':''),textContent:(k==='expense'?'−':k==='income'?'+':'')+eur2(t.amount)});
    const sub=[t.category,t.budget].filter(Boolean).join(' · ')||(k==='transfer'?'Virement entre comptes':'Sans catégorie');
    const det=el('div',{className:'det',hidden:true});
    det.innerHTML=`<b>Libellé</b> : ${esc(t.description)}<br><b>${esc(t.source)}</b> → <b>${esc(t.destination)}</b>`+(t.notes?`<br><b>Note</b> : ${esc(t.notes)}`:'');
+   det.append(el('div',{className:'edit-row'},[el('button',{className:'btn small',type:'button',textContent:'Modifier ou supprimer',onclick:e=>{e.stopPropagation();openTransaction(t)}})]));
    if(k!=='transfer')det.append(editor(t));
    const row=el('div',{className:'tx',tabIndex:0,role:'button','aria-expanded':'false'},[bubble(k==='transfer'?'virement':t.category),el('div',{className:'name'},[el('b',{textContent:clean(t.description)}),el('small',{textContent:sub})]),amt]);
    const toggle=()=>{det.hidden=!det.hidden;row.setAttribute('aria-expanded',String(!det.hidden))};row.onclick=toggle;row.onkeydown=e=>{if(e.target===row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle()}};out.push(row,det);
   });
  });
+ if(list.length>limit)out.push(el('div',{className:'empty'},[`${limit} opérations sur ${list.length} affichées`,el('button',{className:'btn small',type:'button',textContent:'Afficher plus',onclick:()=>{limit+=PAGE*2;renderTransactions()}})]));
  $('txList').replaceChildren(...out);
 }
 
@@ -78,7 +86,8 @@ function exportCsv(){
 
 $('txCsv').onclick=exportCsv;
 
-$('q').addEventListener('input',e=>{txf.q=e.target.value;renderTransactions()});
+let typing=0;
+$('q').addEventListener('input',e=>{txf.q=e.target.value;clearTimeout(typing);typing=setTimeout(renderTransactions,120)});
 
 $('fcat').addEventListener('change',e=>{txf.cat=e.target.value;renderTransactions()});
 

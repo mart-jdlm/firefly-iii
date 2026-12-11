@@ -3,7 +3,8 @@
    chart, a form control, a horizontally scrolling area or the assistant, so those keep working. */
 import { $, el } from './dom.js';
 
-const ORDER = [...document.querySelectorAll('#nav a')].map(a => a.dataset.page);
+import { SECTIONS } from './consts.js';
+const ORDER = SECTIONS.flatMap(s => s.pages.map(([k]) => k));
 const SKIP = 'canvas, input, select, textarea, .seg2, .ranges, .sankey-wrap, .toolbar, .chat, [data-noswipe]';
 const SWIPE = 90, PULL = 110;
 

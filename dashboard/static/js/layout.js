@@ -4,7 +4,7 @@ import { $, el } from './dom.js';
 import { normalizeLayout } from './logic.js';
 
 const KEY = 'cairn-overview';
-const CARDS = { alerts: 'Alertes', split: 'Répartition', insights: 'À retenir', bills: 'Prochains prélèvements' };
+const CARDS = { alerts: 'Alertes', insights: 'À retenir', bills: 'Prochains prélèvements' };
 const IDS = Object.keys(CARDS);
 
 const load = () => { try { return normalizeLayout(JSON.parse(localStorage.getItem(KEY)), IDS); } catch (e) { return normalizeLayout(null, IDS); } };
@@ -41,8 +41,8 @@ function open() {
   const list = el('div', { className: 'lay' });
   const done = el('button', { className: 'btn', type: 'button', textContent: 'Terminé', onclick: close });
   const reset = el('button', { className: 'btn', type: 'button', textContent: 'Réinitialiser', onclick: () => { layout = normalizeLayout(null, IDS); change(list); } });
-  const box = el('div', { className: 'md-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Personnaliser la vue d\'ensemble' }, [
-    el('h3', { textContent: 'Personnaliser la vue d\'ensemble' }), el('p', { className: 'note', textContent: 'Choisis les cartes affichées et leur ordre. Le choix reste sur cet appareil.' }), list, el('div', { className: 'edit-row' }, [done, reset])]);
+  const box = el('div', { className: 'md-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Personnaliser l\'accueil' }, [
+    el('h3', { textContent: 'Personnaliser l\'accueil' }), el('p', { className: 'note', textContent: 'Cartes affichées et ordre, enregistrés sur cet appareil.' }), list, el('div', { className: 'edit-row' }, [done, reset])]);
   root = el('div', { className: 'md', onmousedown: e => { if (e.target === root) close(); } }, [box]);
   document.body.append(root);
   paint(list);

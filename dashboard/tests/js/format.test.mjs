@@ -54,9 +54,9 @@ test('clean falls back to the original label when nothing is left', () => {
   assert.equal(clean('PAIEMENT PAR CARTE X1234'), 'PAIEMENT PAR CARTE X1234');
 });
 
-test('icon picks an emoji by category, else the first letter', () => {
-  assert.equal(icon('Courses Alimentaires'), '🛒');
-  assert.equal(icon('Abonnements'), '🔁');
+test('icon is the first letter of the name', () => {
+  assert.equal(icon('Courses Alimentaires'), 'C');
+  assert.equal(icon(' abonnements'), 'A');
   assert.equal(icon('Zzz'), 'Z');
   assert.equal(icon(''), '?');
   assert.equal(icon(null), '?');

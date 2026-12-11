@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeLayout, cumulativeSpend, dividendOutlook, diversify, lineGain, sortPositions, billCost, buildCsv, computeAlerts, computeInsights, extraAlerts, matches, periodRange, project, simulate, twr, xirr, runway, sortBills, yoyRows } from '../../static/js/logic.js';
+import { filterTransactions, txKind, normalizeLayout, cumulativeSpend, dividendOutlook, diversify, lineGain, sortPositions, billCost, buildCsv, computeAlerts, computeInsights, extraAlerts, matches, periodRange, project, simulate, twr, xirr, runway, sortBills, yoyRows } from '../../static/js/logic.js';
 
 const plain = s => s.replace(/[  ]/g, ' ');
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
@@ -61,20 +61,20 @@ test('alerts: a budget over its limit', () => {
   assert.equal(budgetCount, 1);
   assert.equal(items[0][0], '🚨'); assert.equal(items[0][1], 'down');
   assert.equal(items[0][2], 'Loisirs : budget dépassé');
-  assert.match(plain(items[0][3]), /Dépassé de 20 € \(120 € sur 100 €\)/);
+  assert.match(plain(items[0][3]), /120 € dépensés sur 100 € prévus \(\+20 €\)/);
 });
 
 test('alerts: 80 % used says how much is left and for how many days', () => {
   const { items } = alerts([{ name: 'Sorties', limit: 100, spent: 85 }]);
   assert.equal(items[0][0], '⚠️'); assert.equal(items[0][1], 'warn');
-  assert.equal(items[0][2], 'Sorties : 85 % du budget utilisé');
-  assert.match(plain(items[0][3]), /Il reste 15 € pour 13 jours/);
+  assert.equal(items[0][2], 'Sorties : 85 % du budget consommé');
+  assert.match(plain(items[0][3]), /il reste 15 €/);
 });
 
 test('alerts: a pace that will break the budget is flagged only with enough history', () => {
   assert.equal(alerts([{ name: 'A', limit: 100, spent: 60 }]).items.length, 0, '60 at day 17 projects 106: under +10 %');
   const hot = alerts([{ name: 'A', limit: 100, spent: 70 }]).items;
-  assert.equal(hot[0][0], '📈'); assert.match(plain(hot[0][3]), /dépassé d'environ 24 €/);
+  assert.equal(hot[0][0], '📈'); assert.match(plain(hot[0][3]), /dépassement estimé de 24 €/);
   const early = computeAlerts({ budgets: [{ name: 'A', limit: 100, spent: 70 }], bills: null, months: richMonths, now: new Date(2026, 10, 5) });
   assert.equal(early.items.length, 0, 'before day 7 the pace says nothing');
   assert.equal(alerts([{ name: 'A', limit: 100, spent: 40 }]).items.length, 0, 'under 50 % no projection');
@@ -96,9 +96,9 @@ test('alerts: bills due in the next 3 days only', () => {
     { name: 'Demain', amount: 3, date: '2026-11-18' }, { name: 'Dans 3', amount: 4, date: '2026-11-20' }, { name: 'Dans 4', amount: 5, date: '2026-11-21' }] };
   const { items } = alerts(null, bills);
   assert.deepEqual(items.map(i => i[2].split(' :')[0]), ['Auj', 'Demain', 'Dans 3']);
-  assert.equal(items[0][3], "Prélèvement prévu aujourd'hui.");
-  assert.equal(items[1][3], 'Prélèvement prévu demain.');
-  assert.equal(items[2][3], 'Prélèvement prévu dans 3 jours.');
+  assert.equal(items[0][3], "Aujourd'hui");
+  assert.equal(items[1][3], 'Demain');
+  assert.equal(items[2][3], 'Dans 3 jours');
 });
 
 test('alerts: thin safety margin, warn under 3 months and down under 1', () => {
@@ -129,9 +129,9 @@ test('insights: saving, spending against the 3 months before, rising category', 
   const prev = series.slice(0, 3).map(m => ({ ...m, expenses: { Sorties: 100, Courses: 290 } }));
   const out = computeInsights([...prev, series[3], series[4]], null).map(([e, h]) => [e, plain(h)]);
   assert.deepEqual(out.map(o => o[0]), ['💰', '⚠️', '🔺']);
-  assert.match(out[0][1], /En août, tu as mis <b>400 €<\/b> de côté \(20 % de tes revenus\)/);
-  assert.match(out[1][1], /<b>50 % au-dessus de<\/b> ta moyenne des 3 mois précédents/);
-  assert.match(out[2][1], /<b>Sorties<\/b> grimpe : 400 € contre 100 € en moyenne/);
+  assert.match(out[0][1], /Épargne d'août : <b>400 €<\/b> \(20 % des revenus\)/);
+  assert.match(out[1][1], /<b>\+50 %<\/b> par rapport à la moyenne des 3 mois précédents/);
+  assert.match(out[2][1], /<b>Sorties<\/b> : 400 € contre 100 € en moyenne/);
 });
 
 test('insights: a month spent below average is good news; a negative saving is a drop', () => {
@@ -139,7 +139,7 @@ test('insights: a month spent below average is good news; a negative saving is a
     month('2026-08', { spent: 500, earned: 1000, saved: -80 }), month('2026-09')];
   const out = computeInsights(m, null);
   assert.deepEqual(out.map(o => o[0]), ['📉', '✅']);
-  assert.match(plain(out[0][1]), /baissé de <b>80 €<\/b> hors marché/);
+  assert.match(plain(out[0][1]), /<b>−80 €<\/b> hors marché/);
 });
 
 test('insights: next bill, and never more than 5 lines', () => {
@@ -359,4 +359,57 @@ test('normalizeLayout keeps a valid saved layout, drops unknown cards and append
   assert.deepEqual(normalizeLayout({ order: ['c', 'x', 'a', 'c'], hidden: ['b', 'zz'] }, ids), { order: ['c', 'a', 'b'], hidden: ['b'] });
   assert.deepEqual(normalizeLayout(null, ids), { order: ids, hidden: [] });
   assert.deepEqual(normalizeLayout({ order: 'nope', hidden: 3 }, ids), { order: ids, hidden: [] });
+});
+
+test('insights escape the names they show (category, bill)', () => {
+  const prev = series.slice(0, 3).map(m => ({ ...m, expenses: { '<img src=x onerror=alert(1)>': 10 } }));
+  const last = month('2026-08', { spent: 1500, earned: 2000, saved: 400, expenses: { '<img src=x onerror=alert(1)>': 400 } });
+  const out = computeInsights([...prev, last, series[4]], { upcoming: [{ name: 'A&B <script>', amount: 5, date: '2026-09-03' }] });
+  const html = out.map(o => o[1]).join(' ');
+  assert.doesNotMatch(html, /<img|<script/);
+  assert.match(html, /&lt;img src=x/);
+  assert.match(html, /A&amp;B &lt;script&gt;/);
+});
+
+test('extraAlerts: piggy banks reserving more than their account lead to the Avenir page', () => {
+  const [item] = extraAlerts({ overbooked: [{ account: 'Livret A', missing: 760 }] });
+  assert.equal(item[1], 'warn');
+  assert.match(item[2], /^Livret A : tirelires supérieures au solde/);
+  assert.match(plain(item[3]), /760 € réservés en trop/);
+  assert.deepEqual(item[4], { page: 'goals' });
+});
+
+/* ---------- transactions filter ---------- */
+const TX = [
+  { type: 'withdrawal', description: 'CARTE CAFE DE LA GARE', amount: 12.5, category: 'Restaurants', budget: 'Loisirs', source: 'Courant', destination: 'Café de la gare', notes: null },
+  { type: 'withdrawal', description: 'Loyer', amount: 650, category: 'Logement', budget: null, source: 'Courant', destination: 'Agence', notes: 'novembre' },
+  { type: 'deposit', description: 'Salaire', amount: 2100, category: null, budget: null, source: 'Employeur', destination: 'Courant', notes: null },
+  { type: 'transfer', description: 'Vers livret', amount: 200, category: null, budget: null, source: 'Courant', destination: 'Livret A', notes: null },
+];
+const F = (o = {}) => ({ q: '', cat: '', bud: '', type: 'all', ...o });
+const names = l => l.map(t => t.description);
+
+test('txKind names the three kinds', () => {
+  assert.deepEqual(TX.map(txKind), ['expense', 'expense', 'income', 'transfer']);
+});
+
+test('filterTransactions: text ignores case and accents, needs every word, looks in accounts and notes', () => {
+  assert.deepEqual(names(filterTransactions(TX, F({ q: 'cafe gare' }), '__none__')), ['CARTE CAFE DE LA GARE']);
+  assert.deepEqual(names(filterTransactions(TX, F({ q: 'Café' }), '__none__')), ['CARTE CAFE DE LA GARE']);
+  assert.deepEqual(names(filterTransactions(TX, F({ q: 'livret' }), '__none__')), ['Vers livret']);
+  assert.deepEqual(names(filterTransactions(TX, F({ q: 'novembre' }), '__none__')), ['Loyer']);
+  assert.deepEqual(filterTransactions(TX, F({ q: 'cafe loyer' }), '__none__'), []);
+});
+
+test('filterTransactions: an amount with a comma or a dot finds the transaction', () => {
+  assert.deepEqual(names(filterTransactions(TX, F({ q: '12,5' }), '__none__')), ['CARTE CAFE DE LA GARE']);
+  assert.deepEqual(names(filterTransactions(TX, F({ q: '650' }), '__none__')), ['Loyer']);
+});
+
+test('filterTransactions: type, category and budget, with "none" for the missing ones', () => {
+  assert.deepEqual(names(filterTransactions(TX, F({ type: 'income' }), '__none__')), ['Salaire']);
+  assert.deepEqual(names(filterTransactions(TX, F({ cat: '__none__' }), '__none__')), ['Salaire', 'Vers livret']);
+  assert.deepEqual(names(filterTransactions(TX, F({ bud: '__none__', type: 'expense' }), '__none__')), ['Loyer']);
+  assert.deepEqual(names(filterTransactions(TX, F({ cat: 'Logement' }), '__none__')), ['Loyer']);
+  assert.equal(filterTransactions(TX, F(), '__none__').length, 4);
 });

@@ -1,36 +1,75 @@
 /* Placements page: PEA value, contributions, positions. */
 import { json } from './api.js';
-import { CATS, GROUPS } from './consts.js';
+import { CATS } from './consts.js';
 import { $, bubble, css, el, fail, mk, pill, skel } from './dom.js';
 import { eur, eur2, mlabel } from './format.js';
 import { all, memo, page, shown } from './state.js';
 import { openLine } from './line.js';
+import { openValue } from './manage.js';
 import { dividendOutlook, diversify, lineGain, simulate, sortPositions, twr, UNCLASSED, xirr } from './logic.js';
 
-/* Share of the assets that is invested, next to the cash and savings, so the PEA is read in context. */
-function renderShare(){
- const last=all.months[all.months.length-1].net_worth,groups=GROUPS.filter(([k])=>k!=='dettes'&&last[k]>0),total=groups.reduce((a,[k])=>a+last[k],0);
- $('iShare').hidden=!total;if(!total)return;
- const pc=v=>Math.round(v/total*100),inv=last.investissements>0?last.investissements:0;
- $('iShareNote').textContent=`Sur ${eur(total)} d'actifs, ${pc(inv)} % sont investis en bourse ; le reste est de l'argent disponible ou de l'épargne.`;
- $('iShareSeg').replaceChildren(...groups.map(([k,n,c])=>{const s=el('span');s.style.cssText=`flex:${last[k]};background:var(${c})`;s.title=`${n} ${eur(last[k])}`;return s}));
- $('iShareRows').replaceChildren(...groups.map(([k,n,c])=>{const d=el('span',{className:'dot'});d.style.background=`var(${c})`;
-  return el('div',{className:'item'},[d,el('span',{className:'name',textContent:n}),el('span',{className:'pct',textContent:pc(last[k])+' %'}),el('span',{className:'amt',textContent:eur(last[k])})])}));
+const fr=(n,plus)=>(plus&&n>0?'+':n<0?'−':'')+eur2(Math.abs(n));
+const pct=(g,base)=>base>0?`${g>=0?'+':'−'}${Math.abs(g/base*100).toFixed(1).replace('.',',')} %`:'';
+const tone=g=>Math.abs(g)<.005?null:g>0;
+
+/* One card per contract: value, money paid in, gain. */
+function contractCard({name,sub,value,invested,extra,action}){
+ const gain=value-invested;
+ const p=el('span',{className:'pill'});p.textContent=`${fr(gain,true)}${invested>0?' · '+pct(gain,invested):''}`;p.className='pill'+(tone(gain)===true?' up':tone(gain)===false?' down':'');
+ return el('section',{className:'card contract'},[
+  el('div',{className:'c-head'},[el('div',{},[el('h3',{textContent:name}),el('small',{textContent:sub})]),...(action?[action]:[])]),
+  el('div',{className:'kpi',textContent:eur2(value)}),
+  el('div',{className:'c-line'},[p,el('span',{className:'when',textContent:'plus-value latente'})]),
+  el('dl',{className:'c-facts'},[el('div',{},[el('dt',{textContent:'Versé'}),el('dd',{textContent:eur2(invested)})]),...(extra||[]).map(([k,x])=>el('div',{},[el('dt',{textContent:k}),el('dd',{textContent:x})]))])]);
 }
 
+function renderOverview(d,value,dayEur,hasDay){
+ const life=(d&&d.life)||[],lifeVal=life.reduce((a,c)=>a+c.balance,0),lifeInv=life.reduce((a,c)=>a+c.invested,0);
+ const total=value+lifeVal,inv=(d?d.invested:0)+lifeInv,gain=total-inv;
+ $('iAll').textContent=eur2(total);
+ pill('iAllGain',`${fr(gain,true)}${inv>0?' · '+pct(gain,inv):''}`,tone(gain));
+ $('iAllWhen').textContent=`pour ${eur2(inv)} versés`;
+ const parts=[['PEA',value,'--c1'],...life.map(c=>[c.name.replace(/^Assurance vie\s*-?\s*/,'Assurance vie ').trim(),c.balance,'--c4'])].filter(x=>x[1]>0);
+ $('iSplit').replaceChildren(...parts.map(([n,v,c])=>{const s=el('span',{title:`${n} ${eur2(v)}`});s.style.cssText=`flex:${v};background:var(${c})`;return s}));
+ $('iSplitLeg').replaceChildren(...parts.map(([n,v,c])=>{const i=el('i');i.style.background=`var(${c})`;return el('span',{},[i,`${n} `,el('b',{textContent:`${Math.round(v/total*100)} %`})])}));
+ const cards=[];
+ if(d){const day=hasDay?[['Aujourd\'hui',`${fr(dayEur,true)}`]]:[];
+  cards.push(contractCard({name:'PEA',sub:`${d.positions.length} ligne${d.positions.length>1?'s':''}`,value,invested:d.invested,extra:day}))}
+ life.forEach(c=>{const acc=all.months[all.months.length-1].net_worth.accounts.find(a=>a.name===c.name)||{name:c.name,balance:c.balance};
+  const btn=el('button',{className:'btn small',type:'button',textContent:'Mettre à jour la valeur',onclick:()=>openValue(acc)});
+  const since=c.opened?new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date(c.opened+'-15')):'';
+  cards.push(contractCard({name:c.name.replace(/^Assurance vie\s*-?\s*/,'')||c.name,sub:'Assurance vie'+(since?` · ouverte en ${since}`:''),value:c.balance,invested:c.invested,extra:c.notes?[['Supports',c.notes.replace(/^.*Support\s*:\s*/i,'').replace(/\.$/,'')]]:[],action:btn}))});
+ $('iContracts').replaceChildren(...cards);
+
+ // evolution: each contract's value per month, and the money paid in
+ let rows=shown();
+ const lifeAt=r=>r.net_worth.accounts.filter(a=>a.name.startsWith('Assurance vie')).reduce((a,x)=>a+x.balance,0);
+ const peaAt=r=>r.net_worth.accounts.filter(a=>a.name.startsWith('PEA')).reduce((a,x)=>a+x.balance,0);
+ const first=rows.findIndex(r=>peaAt(r)+lifeAt(r)!==0);rows=rows.slice(Math.max(0,first));
+ const paid=m=>(d?Object.entries(d.contributions).filter(([k])=>k<=m).reduce((a,[,x])=>a+x,0):0)+life.reduce((a,c)=>a+Object.entries(c.contributions).filter(([k])=>k<=m).reduce((b,[,x])=>b+x,0),0);
+ const sets=[{type:'bar',label:'PEA',data:rows.map(peaAt),backgroundColor:css('--c1'),stack:'v',borderRadius:6,borderSkipped:false,maxBarThickness:34,order:2}];
+ if(life.length)sets.push({type:'bar',label:'Assurance vie',data:rows.map(lifeAt),backgroundColor:css('--c4'),stack:'v',borderRadius:6,borderSkipped:false,maxBarThickness:34,order:2});
+ sets.push({type:'line',label:'Versements cumulés',data:rows.map(r=>paid(r.month)),borderColor:css('--fg'),borderDash:[5,4],stepped:true,borderWidth:2,pointRadius:0,pointHoverRadius:4,order:1});
+ mk('cPlace',{data:{labels:rows.map(r=>mlabel(r.month)),datasets:sets},
+  options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+   plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.dataset.label} : ${eur2(c.parsed.y)}`,footer:i=>{const b=i.filter(x=>x.dataset.type==='bar');return b.length>1?'Total : '+eur2(b.reduce((a,x)=>a+x.parsed.y,0)):''}}}},
+   scales:{x:{stacked:true,grid:{display:false},border:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:8}},y:{stacked:true,beginAtZero:true,border:{display:false},ticks:{callback:v=>eur(v),maxTicksLimit:5}}}}});
+ $('iPlaceLeg').replaceChildren(...sets.map(s=>{const i=el('i');i.style.background=s.type==='line'?css('--fg'):s.backgroundColor;return el('span',{},[i,s.label])}));
+}
+
+const valueOf=d=>d.has_file?d.positions.filter(p=>p.value!==null).reduce((a,p)=>a+p.value,0)+d.cash:d.balance;
+
 export async function renderInvest(){
- renderShare();
  let d=memo.pea;
+ renderOverview(d,d?valueOf(d):0,0,false);
  if(!d)$('iPositions').replaceChildren(...skel(3));
- try{if(!d)d=memo.pea=await json('/api/pea')}catch(e){$('iValue').textContent='—';$('iHoldings').hidden=false;$('iEmpty').hidden=true;fail($('iPositions'),'Cours indisponibles',renderInvest);return}
+ try{if(!d)d=memo.pea=await json('/api/pea')}catch(e){$('iHoldings').hidden=false;$('iEmpty').hidden=true;fail($('iPositions'),'Cours indisponibles',renderInvest);return}
  if(page!=='invest')return;
- const priced=d.positions.filter(p=>p.value!==null),holdings=priced.reduce((a,p)=>a+p.value,0);
- const value=d.has_file?holdings+d.cash:d.balance,gain=value-d.invested,pct=d.invested>0?gain/d.invested*100:null;
- $('iValue').textContent=eur2(value);$('iInvested').textContent=eur2(d.invested);$('iGain').textContent=(gain>0?'+':gain<0?'−':'')+eur2(Math.abs(gain));
+ const priced=d.positions.filter(p=>p.value!==null);
+ const value=valueOf(d);
  // day change of the positions, in euros
  const dayEur=priced.reduce((a,p)=>a+(p.day===null?0:p.value-p.value/(1+p.day/100)),0);
- pill('iDay',priced.length?`${dayEur>=0?'+':'−'}${eur2(Math.abs(dayEur))} aujourd'hui`:'liquidités',priced.length?dayEur>=0:null);
- pill('iGainPct',pct===null?'—':`${pct>=0?'+':'−'}${Math.abs(pct).toFixed(2).replace('.',',')} %`,Math.abs(gain)<0.005?null:gain>0);
+ renderOverview(d,value,dayEur,priced.length>0);
 
  // value against contributions, month by month
  const worth=r=>r.net_worth.accounts.filter(a=>a.name.startsWith('PEA')).reduce((a,x)=>a+x.balance,0);
@@ -97,12 +136,12 @@ function renderDiv(d){
  $('iAxis').hidden=!d.breakdown;
  if(!d.breakdown){
   $('iDivNote').textContent='';
-  $('iDivRows').replaceChildren(el('div',{className:'empty',textContent:'Décris ce que contient chaque ligne dans patrimoine/repartition.json (voir repartition.example.json) pour voir ta répartition par classe, zone et secteur.'}));
+  $('iDivRows').replaceChildren(el('div',{className:'empty',textContent:'Répartition non renseignée (patrimoine/repartition.json).'}));
   return;
  }
  const{rows,total}=diversify(d.positions,d.cash,d.breakdown,axis);
  const unknown=rows.find(r=>r.name===UNCLASSED);
- $('iDivNote').textContent=!rows.length?'':unknown?`${Math.round(unknown.value/total*100)} % ne sont pas décrits dans repartition.json.`:'Réparti selon la composition que tu as indiquée.';
+ $('iDivNote').textContent=!rows.length?'':unknown?`${Math.round(unknown.value/total*100)} % non décrits dans repartition.json`:'';
  $('iDivRows').replaceChildren(...(rows.length?rows.map((r,i)=>{
   const share=r.value/total,color=r.name===UNCLASSED?css('--c7'):css(CATS[i%CATS.length]);
   const track=el('div',{className:'track'},[el('span')]);track.firstChild.style.cssText=`width:${Math.max(share*100,1)}%;background:${color}`;
@@ -145,9 +184,9 @@ function renderPerf({value,flows,bench,todayIso,worth,dividends,fees}){
  if(fees.length)out.push(row('Frais payés',`${eur2(last12(fees))} sur les 12 derniers mois`,'−'+eur2(sum(fees)),false));
  if(bench){
   const b=bench.at(todayIso),invested=flows.reduce((a,f)=>a+f.amount,0),diff=value-b;
-  out.push(row(`Même argent en ${bench.label}`,"Tes versements, placés le jour où tu les as faits",eur2(b),null),
-   row(diff>=0?'Ton PEA devance l\'indice':'Ton PEA est derrière l\'indice',invested>0?`Indice : ${pc(b/invested-1)} sur les versements`:'',(diff>=0?'+':'−')+eur2(Math.abs(diff)),diff>=0));
+  out.push(row(`Même argent en ${bench.label}`,"Versements placés à leur date",eur2(b),null),
+   row(diff>=0?'Le PEA devance l\'indice':'Le PEA est derrière l\'indice',invested>0?`Indice : ${pc(b/invested-1)} sur les versements`:'',(diff>=0?'+':'−')+eur2(Math.abs(diff)),diff>=0));
  }
- $('iPerfNote').textContent=bench?'L\'indice sert de repère : un ETF monde coté en euros, sans frais ni fiscalité.':'Calculé à partir de tes versements et de la valeur du PEA.';
+ $('iPerfNote').textContent=bench?'Indice de repère : ETF monde en euros, hors frais et fiscalité':'';
  $('iPerfRows').replaceChildren(...out);
 }

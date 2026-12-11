@@ -11,6 +11,7 @@ The code is split by subject: `firefly` (API access, shared helpers), `figures` 
 (goals and piggy banks), `trip` (trip budget), `reviews` (monthly reviews), `ttlcache`. This file holds the HTTP server.
 """
 
+import base64
 import datetime as dt
 import gzip
 import hashlib
@@ -28,6 +29,8 @@ import figures
 import firefly
 import goals
 import invest
+import manage
+import plan
 import reviews
 import transactions
 import trip
@@ -54,13 +57,21 @@ def data(months: int) -> dict:
 
 
 def warm_up() -> None:
-    """Fills the main caches at start, so the first page load does not wait for ~100 API calls."""
+    """Fills the main caches at start (the 24-month data, the Voyage and Avenir pages), so the first page
+    load does not wait for ~100 API calls."""
     for attempt in range(5):
         try:
             data(24)
-            return
+            break
         except Exception:
             time.sleep(10 * (attempt + 1))  # Firefly III may still be starting
+    else:
+        return
+    for key, make in (("trip", trip.trip_data), ("plan", plan.plan_data)):
+        try:
+            ttlcache.cached(key, make)
+        except Exception:
+            pass  # the page builds it on first visit instead
 
 
 # Logo, icons and web manifest (the name and logo of the app: Cairn).
@@ -70,6 +81,8 @@ ASSETS = {
     "/logo-512.png": ("static/logo-512.png", "image/png"),
     "/icon-192.png": ("static/icon-192.png", "image/png"),
     "/icon-512.png": ("static/icon-512.png", "image/png"),
+    "/manrope.woff2": ("static/manrope.woff2", "font/woff2"),
+    "/icon-maskable-512.png": ("static/icon-maskable-512.png", "image/png"),
     "/apple-touch-icon.png": ("static/apple-touch-icon.png", "image/png"),
     "/manifest.webmanifest": ("static/manifest.webmanifest", "application/manifest+json"),
 }
@@ -80,6 +93,60 @@ COMPRESSIBLE = ("text/", "application/json", "application/javascript", "image/sv
 
 
 _static: dict[str, tuple[float, bytes, str]] = {}
+
+_script_hash: tuple[float, str] = (-1.0, "")
+
+
+def inline_script_hash() -> str:
+    """CSP hash of the one inline script of index.html (the theme, set before the first paint).
+    Computed again only when the file changes."""
+    global _script_hash
+    path = os.path.join(HERE, "index.html")
+    mtime = os.path.getmtime(path)
+    if _script_hash[0] != mtime:
+        with open(path, encoding="utf-8") as f:
+            found = re.search(r"<script>(.*?)</script>", f.read(), re.S)
+        digest = "'sha256-" + base64.b64encode(hashlib.sha256(found.group(1).encode()).digest()).decode() + "'" if found else ""
+        _script_hash = (mtime, digest)
+    return _script_hash[1]
+
+
+class BadRequest(ValueError):
+    """A query parameter the page should never send: answered 400, not 502 (Firefly III is fine)."""
+
+
+def param(url: urllib.parse.ParseResult, name: str, default: str = "") -> str:
+    return urllib.parse.parse_qs(url.query).get(name, [default])[0]
+
+
+def month_param(url: urllib.parse.ParseResult) -> str:
+    month = param(url, "month")
+    try:
+        dt.datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        raise BadRequest("Mois invalide (AAAA-MM attendu)") from None
+    return month
+
+
+def range_params(url: urllib.parse.ParseResult) -> tuple[str, str]:
+    try:
+        start, end = (dt.date.fromisoformat(param(url, k)) for k in ("start", "end"))
+    except ValueError:
+        raise BadRequest("Dates invalides (AAAA-MM-JJ attendu)") from None
+    if end < start or (end - start).days > transactions.MAX_RANGE_DAYS:
+        raise BadRequest("Période invalide")
+    return start.isoformat(), end.isoformat()
+
+
+def no_constants(name: str):
+    raise ValueError(f"Valeur invalide : {name}")  # NaN and Infinity are not amounts
+
+
+# Scripts only from this origin (plus the theme snippet, by hash): a name or label that slipped
+# through unescaped could not run code. Inline styles stay allowed (Chart.js and style="").
+CSP = ("default-src 'self'; script-src 'self' {script}; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+       "form-action 'self'; object-src 'none'")
 
 
 def host_name(value: str) -> str:
@@ -94,8 +161,43 @@ def allowed_hosts() -> set[str]:
     return {"localhost", "127.0.0.1", "[::1]"} | {h.lower() for h in ALLOWED}
 
 
+_bundle: dict | None = None
+
+
+def bundle() -> dict:
+    """The files built by the Dockerfile (dist/app.js, dist/app.css) and Chart.js, under names that carry
+    their hash: {url path: (file, content type)}. Empty without dist/ (sources are then served as is)."""
+    global _bundle
+    if _bundle is None:
+        _bundle = {}
+        dist = {"app.js": ("dist/app.js", "application/javascript"), "app.css": ("dist/app.css", "text/css; charset=utf-8"),
+                "chart.js": ("static/chart.umd.js", "application/javascript")}
+        if all(os.path.isfile(os.path.join(HERE, f)) for f, _ in dist.values()):
+            for name, (file, ctype) in dist.items():
+                with open(os.path.join(HERE, file), "rb") as fh:
+                    digest = hashlib.sha1(fh.read()).hexdigest()[:10]
+                stem, ext = name.rsplit(".", 1)
+                _bundle[f"/a/{stem}.{digest}.{ext}"] = (file, ctype)
+    return _bundle
+
+
+def index_html() -> bytes:
+    """index.html, pointing at the hashed bundle when there is one (one request for the code, one for
+    the styles, both cached for good)."""
+    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    names = {u.rsplit("/", 1)[1].split(".")[0] + "." + u.rsplit(".", 1)[1]: u for u in bundle()}
+    if names:
+        html = (html.replace('href="/app.css"', f'href="{names["app.css"]}"')
+                .replace('<script src="/chart.js"></script>', f'<script defer src="{names["chart.js"]}"></script>')
+                .replace('src="/js/main.js"', f'src="{names["app.js"]}"'))
+    return html.encode()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "dashboard"
+    protocol_version = "HTTP/1.1"  # connections stay open: no new handshake for each request
+    timeout = 120  # an idle connection frees its thread
 
     def reply(self, status: int, body: bytes, content_type: str, cache: str = "no-store",
               etag: str | None = None) -> None:
@@ -120,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        if content_type.startswith("text/html"):
+            self.send_header("Content-Security-Policy", CSP.format(script=inline_script_hash()))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -132,20 +236,22 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/healthz":
                 return self.reply(200, b"ok", "text/plain")
             if url.path == "/":
-                return self.serve("index.html", "text/html; charset=utf-8")
+                body = index_html()
+                return self.reply(200, body, "text/html; charset=utf-8", "no-cache", f'"{hashlib.sha1(body).hexdigest()[:16]}"')
+            if url.path in bundle():
+                file, ctype = bundle()[url.path]
+                return self.serve(file, ctype, "public, max-age=31536000, immutable")
             if url.path in ASSETS:
                 name, content_type = ASSETS[url.path]
                 return self.serve(name, content_type, "public, max-age=86400")
             if url.path == "/chart.js":
                 return self.serve("static/chart.umd.js", "application/javascript", "public, max-age=86400")
             if url.path == "/api/transactions" and "start" in urllib.parse.parse_qs(url.query):
-                query = urllib.parse.parse_qs(url.query)
-                start, end = (dt.date.fromisoformat(query.get(k, [""])[0]).isoformat() for k in ("start", "end"))
+                start, end = range_params(url)
                 return self.reply(200, json.dumps(ttlcache.cached(f"range{start}{end}", lambda: transactions.range_transactions(start, end))).encode(),
                                   "application/json")
             if url.path in ("/api/transactions", "/api/budgets"):
-                month = urllib.parse.parse_qs(url.query).get("month", [""])[0]
-                dt.datetime.strptime(month, "%Y-%m")
+                month = month_param(url)
                 make = transactions.month_transactions if url.path == "/api/transactions" else figures.month_budgets
                 return self.reply(200, json.dumps(ttlcache.cached(f"{url.path}{month}", lambda: make(month))).encode(),
                                   "application/json")
@@ -157,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/bilans":
                 return self.reply(200, json.dumps(ttlcache.cached("bilans", reviews.reviews_list)).encode(), "application/json")
             if url.path in ("/api/bilan", "/api/bilan.html"):
-                month = urllib.parse.parse_qs(url.query).get("month", [""])[0]
+                month = month_param(url)
                 try:
                     if url.path == "/api/bilan":
                         return self.reply(200, json.dumps(ttlcache.cached(f"bilan{month}", lambda: reviews.review_data(month))).encode(), "application/json")
@@ -181,11 +287,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, json.dumps(ttlcache.cached("goals", goals.goals_data)).encode(), "application/json")
             if url.path == "/api/trip":
                 return self.reply(200, json.dumps(ttlcache.cached("trip", trip.trip_data)).encode(), "application/json")
+            if url.path == "/api/plan":
+                return self.reply(200, json.dumps(ttlcache.cached("plan", plan.plan_data)).encode(), "application/json")
             if url.path == "/api/pea":
                 return self.reply(200, json.dumps(ttlcache.cached("pea", invest.pea_data)).encode(), "application/json")
             if url.path == "/api/history":
-                query = urllib.parse.parse_qs(url.query)
-                symbol, span = query.get("symbol", [""])[0], query.get("span", ["1y"])[0]
+                symbol, span = param(url, "symbol"), param(url, "span", "1y")
+                if span not in invest.HISTORY_DAYS:
+                    raise BadRequest("Période inconnue")
                 return self.reply(200, json.dumps(ttlcache.cached(f"history{symbol}{span}", lambda: invest.line_history(symbol, span))).encode(),
                                   "application/json")
             if url.path == "/sw.js":  # service worker: must be served from the root, always revalidated
@@ -196,15 +305,19 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/app.css":
                 return self.serve("static/app.css", "text/css; charset=utf-8")
             if url.path == "/api/flow":
-                month = urllib.parse.parse_qs(url.query).get("month", [""])[0]
-                dt.datetime.strptime(month, "%Y-%m")
+                month = month_param(url)
                 return self.reply(200, json.dumps(tree(month)).encode(), "application/json")
             if url.path == "/api/data":
                 query = urllib.parse.parse_qs(url.query)
-                months = max(1, min(MAX_MONTHS, int(query.get("months", ["12"])[0])))
+                try:
+                    months = max(1, min(MAX_MONTHS, int(param(url, "months", "12"))))
+                except ValueError:
+                    raise BadRequest("Nombre de mois invalide") from None
                 if query.get("refresh"):
                     ttlcache.cache.expire_all()
                 return self.reply(200, json.dumps(data(months)).encode(), "application/json")
+        except BadRequest as e:
+            return self.reply(400, json.dumps({"error": str(e)}).encode(), "application/json")
         except (urllib.error.URLError, ValueError, KeyError) as e:
             return self.reply(502, json.dumps({"error": str(e)}).encode(), "application/json")
         except Exception as e:  # a bug must give an error answer, not a dropped connection
@@ -216,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
     def do_POST(self) -> None:
-        """Piggy bank changes and transaction categorisation (Firefly III is the source of truth).
+        """Piggy bank changes, the trip, and transaction categorisation (Firefly III is the source of truth).
         A JSON body, a custom header and a same-site Origin are required, so a page on another
         site cannot write."""
         host = host_name(self.headers.get("Host"))
@@ -228,16 +341,21 @@ class Handler(BaseHTTPRequestHandler):
                 or "application/json" not in (self.headers.get("Content-Type") or "")):
             return self.reply(400, b"bad request", "text/plain")
         piggy = {"create": goals.create_piggy, "update": goals.update_piggy, "move": goals.move_piggy, "delete": goals.delete_piggy}
-        routes = {"/api/piggy": (piggy, ("goals",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion}, None)}
+        routes = {"/api/piggy": (piggy, ("goals", "alerts", "trip", "taxonomy", "plan")), "/api/plan": (plan.ACTIONS, ("plan",)), "/api/trip": ({a: getattr(trip, f) for a, f in trip.ACTIONS.items()}, lambda name: None if name in trip.FIREFLY_WRITES else ("trip",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion, **manage.ACTIONS["/api/transaction"]}, None),
+                  "/api/budget": (manage.ACTIONS["/api/budget"], None), "/api/value": (manage.ACTIONS["/api/value"], None), "/api/bill": (manage.ACTIONS["/api/bill"], None)}
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 4000:
                 raise ValueError("Requête invalide")
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(self.rfile.read(length), parse_constant=no_constants)
+            if not isinstance(body, dict):
+                raise ValueError("Requête invalide")
             route = routes.get(urllib.parse.urlparse(self.path).path)
             if route is None:
                 return self.reply(404, b"not found", "text/plain")
             actions, stale = route
+            if callable(stale):
+                stale = stale(body.get("action"))
             action = actions.get(body.get("action"))
             if action is None:
                 raise ValueError("Action inconnue")

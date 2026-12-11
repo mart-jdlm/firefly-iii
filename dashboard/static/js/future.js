@@ -1,91 +1,182 @@
-/* Avenir page: savings simulator, piggy banks (goals), levers. */
+/* Projets, Stratégie tab (and the Tirelires tab below): the strategy computed by the server (plan.py), the levers, the piggy banks, the profile. */
 import { json } from './api.js';
+
 import { $, bubble, css, el, fail, mk } from './dom.js';
-import { avg, eur, eur2, mlabel } from './format.js';
+import { eur, eur2, mlabel, icon } from './format.js';
 import { all, memo, page } from './state.js';
-import { project } from './logic.js';
 
-const fut={S:null,share:0,rc:1.7,rp:5,years:10,infl:false,levers:{},ready:false};
-
-const addMonths=(d,n)=>{const x=new Date(d.getFullYear(),d.getMonth()+n,1);return x};
+let plan=null,levers={},real=true;
 
 const dlong=iso=>new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00'));
 
 const mlong=iso=>new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00'));
 
+const ym=m=>m?mlong(m+'-01'):'—';
 
-function leverGain(){return Object.values(fut.levers).reduce((a,l)=>a+l.gain,0)}
+const pc=v=>Math.round(v*100)+' %';
+
+const GRADE={good:['Bien','up'],warn:['À surveiller','warn'],bad:['À corriger','down'],info:['Repère','']};
+
+const LEVEL={now:['Maintenant','down'],soon:['Bientôt','warn'],info:['Bon à savoir',''],later:['Plus tard','']};
+
+const SPLIT=[['projects','Projets datés','--c2'],['reserve','Réserve de sécurité','--c3'],['home','Apport résidence','--c6'],['long_term','Long terme (PEA)','--c1']];
+
+function splitRows(s){const rows=[];
+ for(const [k,label,color] of SPLIT){
+  if(k==='projects'){Object.entries(s.projects).forEach(([n,v],i)=>v>=1&&rows.push({label:n,v,color:i?'--c5':color}))}
+  else if(s[k]>=1)rows.push({label,v:s[k],color});
+ }return rows}
+
+function splitBar(bar,leg,s){
+ const rows=splitRows(s),tot=rows.reduce((a,r)=>a+r.v,0);
+ bar.replaceChildren(...(tot?rows.map(r=>{const d=el('span',{title:`${r.label} : ${eur(r.v)}`});d.style.cssText=`flex:${r.v};background:var(${r.color})`;return d}):[el('span',{className:'none'})]));
+ leg.replaceChildren(...(tot?rows.map(r=>{const i=el('i');i.style.background=`var(${r.color})`;return el('span',{},[i,r.label+' ',el('b',{textContent:eur(r.v)})])}):[el('span',{textContent:'Rien à répartir : dépenses supérieures aux revenus.'})]));
+}
+
+function renderHead(){
+ const d=plan.diagnosis,sc=$('pScore'),deg=d.score*3.6,col=d.score>=70?'--up':d.score>=45?'--c5':'--down';
+ sc.style.background=`conic-gradient(var(${col}) ${deg}deg,var(--soft) 0)`;
+ sc.replaceChildren(el('div',{},[el('b',{textContent:d.score}),el('small',{textContent:'santé / 100'})]));
+ sc.title='Score : taux d\'épargne, réserve, régularité des revenus, mois dans le rouge';
+ const cap=plan.capacity;
+ $('pSplitT').replaceChildren('Ce mois-ci : ',el('b',{textContent:eur(cap.now)}),' à répartir');
+ splitBar($('pSplit'),$('pSplitL'),plan.split_now);
+ if(plan.split_after){
+  const bar=el('div',{className:'split'}),leg=el('div',{className:'split-leg'});splitBar(bar,leg,plan.split_after);
+  $('pAfter').replaceChildren(el('div',{className:'split-title'},[`Après l'embauche (${ym(cap.job_start)}) : `,el('b',{textContent:eur(cap.after)}),' par mois']),bar,leg);
+ }else $('pAfter').replaceChildren();
+}
+
+function fmtDiag(r){
+ if(r.value===null||r.value===undefined)return '—';
+ return r.fmt==='pct'?pc(r.value):r.fmt==='months'?String(r.value).replace('.',',')+' mois':r.fmt==='cv'?(r.value<.2?'Stables':r.value<.4?'Variables':'Très variables'):String(r.value);
+}
+
+function renderDiag(){
+ const d=plan.diagnosis,st=plan.stats;
+ const extra=[{name:'Patrimoine net',val:eur(d.net_worth),detail:d.growth_12m!==null?`${d.growth_12m>=0?'+':'−'}${eur(Math.abs(d.growth_12m))} en 12 mois`:'',g:'info'},
+  {name:'Revenus / dépenses',val:`${eur(st.income_median)} / ${eur(st.spend_median)}`,detail:'médianes mensuelles',g:'info'}];
+ $('pDiag').replaceChildren(...d.rows.map(r=>{const [lab,cls]=GRADE[r.grade];
+  return el('div',{className:'dtile'},[el('div',{className:'dn'},[r.name,el('span',{className:'pill '+cls,textContent:lab})]),el('div',{className:'dv',textContent:fmtDiag(r),title:r.detail}),])}),
+  ...extra.map(x=>el('div',{className:'dtile'},[el('div',{className:'dn',textContent:x.name}),el('div',{className:'dv',textContent:x.val}),el('small',{textContent:x.detail})])));
+}
+
+function renderSteps(){
+ $('pSteps').replaceChildren(...plan.steps.map(s=>{
+  if(s.missing)return el('li',{className:'step todo'},[el('div',{className:'sh'},[el('b',{textContent:s.name}),el('span',{className:'pill warn',textContent:'À paramétrer'})]),
+   el('small',{},['Prix et année à renseigner ',el('a',{href:'#pProfileCard',textContent:'dans le profil',onclick:e=>{e.preventDefault();$('pProfileCard').scrollIntoView({behavior:'smooth'});$('pf_home_price').focus({preventScroll:true})}}),'.'])]);
+  const p=s.target?Math.min(1,s.current/s.target):0,done=p>=.999;
+  const chance=s.chance!==undefined&&s.chance!==null?el('span',{className:'pill '+(s.chance>=.75?'up':s.chance>=.4?'warn':'down'),textContent:`${pc(s.chance)} de chances${s.key==='fi'?' dans l\'horizon':' à temps'}`}):done?el('span',{className:'pill up',textContent:'Atteint ✓'}):null;
+  const track=el('div',{className:'track'},[el('span')]);track.firstChild.style.cssText=`width:${p*100}%;background:var(${done?'--up':'--accent'})`;
+  const facts=[['Objectif',eur(s.target)+(s.key==='reserve'?` (${String(s.months).replace('.',',')} mois)`:'')],['Aujourd\'hui',eur(s.current)],['Ce mois-ci',eur(s.monthly)+' / mois'],['Où',s.where]];
+  if(s.key==='fi')facts.push(['Date médiane',s.date?ym(s.date):'au-delà de l\'horizon'],['8 chances sur 10',`${s.range[0]?ym(s.range[0]):'?'} – ${s.range[1]?ym(s.range[1]):'plus tard'}`]);
+  else if(s.key==='home')facts.push(['Achat visé',ym(s.date)],['Apport réuni (médiane)',s.realistic?ym(s.realistic):'au-delà de l\'horizon']);
+  else facts.push([s.key==='project'?'Échéance':'Complète (médiane)',ym(s.date)]);
+  return el('li',{className:'step'+(done?' done':'')},[el('div',{className:'sh'},[el('b',{textContent:s.name}),...(chance?[chance]:[])]),track,
+   el('div',{className:'sfacts'},facts.map(([k,v])=>el('span',{},[k+' : ',el('b',{textContent:v})])))]);
+ }));
+}
+
+function renderRecs(){
+ $('pRecs').replaceChildren(...plan.recommendations.map(r=>{const [lab,cls]=LEVEL[r.level];
+  return el('details',{className:'rec',open:false},[el('summary',{},[el('span',{className:'pill '+cls,textContent:lab}),el('b',{textContent:r.title})]),el('p',{textContent:r.why})])}));
+}
+
+function renderProjection(){
+ const pr=plan.projection,b=pr.band,now=new Date(plan.today+'T12:00:00'),y0=now.getFullYear(),k=real?'r':'';
+ // one point a year: the net worth a year ago, today, then the projection
+ const hist=[plan.history[0],plan.history[plan.history.length-1]],labels=[mlabel(hist[0].month),"Aujourd'hui",...b.slice(1).map(x=>String(y0+x.year))];
+ const pad=hist.length-1,nulls=n=>Array(n).fill(null),ser=key=>[...nulls(pad),...b.map(x=>x[key+k])];
+ mk('cPlan',{type:'line',data:{labels,datasets:[
+  {label:'Défavorable (1 chance sur 10)',data:ser('p10'),borderColor:css('--accent')+'55',borderWidth:1,pointRadius:0,fill:false},
+  {label:'Favorable (1 chance sur 10)',data:ser('p90'),borderColor:css('--accent')+'55',borderWidth:1,pointRadius:0,fill:'-1',backgroundColor:css('--accent2')},
+  {label:'Médiane',data:ser('p50'),borderColor:css('--accent'),borderWidth:3,pointRadius:0,pointHoverRadius:5,fill:false},
+  {label:'Historique',data:[...hist.map(h=>h.nw),...nulls(b.length-1)],borderColor:css('--fg'),borderWidth:2.5,pointRadius:0,pointHoverRadius:5,fill:false}]},
+  options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+   plugins:{legend:{display:false},tooltip:{backgroundColor:css('--fg'),titleColor:css('--bg'),bodyColor:css('--bg'),padding:10,cornerRadius:10,filter:c=>c.parsed.y!==null,itemSort:(a,c)=>c.parsed.y-a.parsed.y,callbacks:{label:c=>` ${c.dataset.label} : ${eur(c.parsed.y)}`}}},
+   scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:9}},y:{grid:{color:css('--line')},border:{display:false},ticks:{color:css('--mute'),callback:v=>eur(v),maxTicksLimit:6}}}}});
+ const a=plan.assumptions;
+ $('pProjNote').textContent=`${a.runs} scénarios · actions ${String(a.rate_pea).replace('.',',')} % (volatilité ${a.volatility} %) · livrets ${String(a.rate_livret).replace('.',',')} % · inflation ${String(a.inflation).replace('.',',')} % · `+(real?'euros constants':'euros courants');
+ const years=[...new Set([1,5,10,20,a.years].filter(y=>y<=a.years))].slice(0,5),by=plan.profile.birth_year;
+ $('pMiles').replaceChildren(...years.map(y=>{const x=b[y];
+  return el('div',{className:'mile'},[el('div',{className:'when2',textContent:`Dans ${y} an${y>1?'s':''} · ${y0+y}${by?` · ${y0+y-by} ans`:''}`}),el('div',{className:'val',textContent:eur(x['p50'+k])}),
+   el('small',{textContent:`entre ${eur(x['p10'+k])} et ${eur(x['p90'+k])}`})])}));
+}
+
+function renderStress(){
+ const rows=plan.stress,base=rows[0];
+ const cell=(v,ref,later)=>{const t=el('td',{textContent:v?ym(v):'—'});if(ref!==undefined&&v!==ref){t.className=(!v||ref&&v>ref)===later?'down':'up'}return t};
+ const hasHome=rows.some(r=>r.home),hasFi=rows.some(r=>r.fi);
+ $('pStress').replaceChildren(el('thead',{},[el('tr',{},[el('th',{textContent:'Scénario'}),el('th',{textContent:'Réserve complète'}),...(hasHome?[el('th',{textContent:'Achat résidence'})]:[]),...(hasFi?[el('th',{textContent:'Indépendance'})]:[]),el('th',{textContent:'Patrimoine à 10 ans'})])]),
+  el('tbody',{},rows.map(r=>{const isBase=r===base,nw=el('td',{textContent:eur(r.nw10)});
+   if(!isBase&&r.nw10!==base.nw10)nw.className=r.nw10<base.nw10?'down':'up';
+   return el('tr',{className:isBase?'base':''},[el('td',{},[el('b',{textContent:r.name}),el('small',{textContent:r.detail})]),cell(r.reserve,isBase?undefined:base.reserve,true),
+    ...(hasHome?[cell(r.home,isBase?undefined:base.home,true)]:[]),...(hasFi?[cell(r.fi,isBase?undefined:base.fi,true)]:[]),nw])})));
+}
+
+/* levers: cutting a spending category frees money each month; its effect comes from the server's
+   sensitivity table (10-year net worth for +0, +25… € a month), read by interpolation */
+function leverGain(){return Object.values(levers).reduce((a,l)=>a+l.gain,0)}
 
 function lastDone(n){return all.months.slice(-1-n,-1)}
 
-function initFuture(){
- const saved=lastDone(6).map(m=>m.saved),base=Math.max(0,Math.round(avg(saved)/10)*10);
- fut.S0=base;fut.S=base;fut.ready=true;
- $('fS').value=fut.S;$('fYears').value=fut.years;$('fShare').value=Math.round(fut.share*100);$('fRc').value=fut.rc;$('fRp').value=fut.rp;$('fInfl').checked=fut.infl;
- const avg3=avg(lastDone(3).map(m=>m.saved)),lastM=lastDone(1)[0].saved;fut.avg3=Math.max(0,avg3);
- $('fSHint').replaceChildren('Utiliser : ',...[['moy. 6 mois',avg(saved)],['3 derniers mois',avg3],['dernier mois',lastM]].map(([n,v])=>{
-  const b=el('button',{type:'button',className:'chip pick',textContent:`${n} ${eur(v)}`});b.onclick=e=>{e.preventDefault();$('fS').value=Math.max(0,Math.round(v/10)*10);$('fS').dispatchEvent(new Event('input'))};return b}));
- const read=()=>{fut.S=Math.max(0,parseFloat($('fS').value)||0);fut.years=+$('fYears').value;fut.share=+$('fShare').value/100;
-  fut.rc=parseFloat($('fRc').value)||0;fut.rp=parseFloat($('fRp').value)||0;fut.infl=$('fInfl').checked;updateFuture()};
- ['fS','fYears','fShare','fRc','fRp','fInfl'].forEach(id=>$(id).addEventListener('input',read));
-}
-
-function updateFuture(){
- const last=all.months[all.months.length-1].net_worth;
- const cash0=last.courant+last.epargne,pea0=last.investissements,debts=last.dettes;
- const S=fut.S+leverGain(),Y=fut.years;
- $('fYearsV').textContent=Y+(Y>1?' ans':' an');$('fShareV').textContent=Math.round(fut.share*100)+' %';
- const now=new Date();$('fEnd').textContent=new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(addMonths(now,Y*12));
- const mid=project(S,fut.share,fut.rc,fut.rp,Y,cash0,pea0,debts,fut.infl),
-  low=project(S,fut.share,Math.max(fut.rc-.5,0),fut.rp-3,Y,cash0,pea0,debts,fut.infl),
-  high=project(S,fut.share,fut.rc+.5,fut.rp+3,Y,cash0,pea0,debts,fut.infl);
- const end=mid[mid.length-1],start=mid[0].nw,gain=end.nw-start,interest=gain-end.paid;
- const yearOf=addMonths(now,Y*12).getFullYear();
- $('fHead').innerHTML=`En <b>${yearOf}</b>, ton patrimoine pourrait atteindre environ <b>${eur(end.nw)}</b>${fut.infl?" (en euros d'aujourd'hui)":''}, `+
-  `entre ${eur(low[low.length-1].nw)} et ${eur(high[high.length-1].nw)} selon les marchés. `+
-  (fut.infl?`Tu verseras <b>${eur(end.paid)}</b> sur la période.`:`Sur ${eur(gain)} de croissance, <b>${eur(end.paid)}</b> viendront de tes versements et <b>${eur(Math.max(interest,0))}</b> des intérêts et de la performance.`)+
-  (leverGain()>0?` <br><small style="color:var(--mute)">Dont ${eur(leverGain())} par mois grâce aux leviers choisis plus bas.</small>`:'');
-
- // chart: 12 months of history, then the projection
- const hist=all.months.slice(-12),step=Y<=5?1:Y<=15?3:6;
- const idx=[];for(let i=0;i<=Y*12;i+=step)idx.push(i);if(idx[idx.length-1]!==Y*12)idx.push(Y*12);
- const labels=[...hist.map(r=>mlabel(r.month)),...idx.slice(1).map(i=>new Intl.DateTimeFormat('fr-FR',{month:'short',year:'2-digit'}).format(addMonths(now,i)))];
- const pad=hist.length-1,nulls=n=>Array(n).fill(null);
- const series=arr=>[...nulls(pad),arr[0].nw,...idx.slice(1).map(i=>arr[i].nw)];
- mk('cFuture',{type:'line',data:{labels,datasets:[
-  {label:'Prudent',data:series(low),borderColor:css('--accent')+'55',borderWidth:1,pointRadius:0,tension:.2,fill:false},
-  {label:'Optimiste',data:series(high),borderColor:css('--accent')+'55',borderWidth:1,pointRadius:0,tension:.2,fill:'-1',backgroundColor:css('--accent2')},
-  {label:'Centrale',data:series(mid),borderColor:css('--accent'),borderWidth:3,pointRadius:0,pointHoverRadius:5,tension:.2,fill:false},
-  {label:'Historique',data:[...hist.map(r=>r.net_worth.total),...nulls(idx.length-1)],borderColor:css('--fg'),borderWidth:2.5,pointRadius:0,pointHoverRadius:5,tension:.25,fill:false}]},
-  options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
-   plugins:{legend:{display:false},tooltip:{backgroundColor:css('--fg'),titleColor:css('--bg'),bodyColor:css('--bg'),padding:10,cornerRadius:10,filter:c=>c.parsed.y!==null,itemSort:(a,b)=>b.parsed.y-a.parsed.y,callbacks:{label:c=>` ${c.dataset.label} : ${eur(c.parsed.y)}`}}},
-   scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:8}},y:{grid:{color:css('--line')},border:{display:false},ticks:{color:css('--mute'),callback:v=>eur(v),maxTicksLimit:6}}}}});
-
- // milestones
- const marks=[...new Set([1,3,5,10,Y].filter(y=>y<=Y))].sort((a,b)=>a-b).slice(-4);
- $('fMiles').replaceChildren(...marks.map(y=>{const i=y*12,m=mid[i];
-  return el('div',{className:'mile'},[el('div',{className:'when2',textContent:`Dans ${y} an${y>1?'s':''} · ${addMonths(now,i).getFullYear()}`}),el('div',{className:'val',textContent:eur(m.nw)}),
-   el('small',{textContent:`entre ${eur(low[i].nw)} et ${eur(high[i].nw)}`}),el('small',{textContent:fut.infl?`${eur(m.paid)} versés`:`${eur(m.paid)} versés · ${eur(Math.max(m.nw-start-m.paid,0))} de croissance`})])}));
- renderLeverSum();
-}
+function interp(extra,key){const s=plan.sensitivity;let i=1;while(i<s.length-1&&s[i].extra<extra)i++;
+ const a=s[i-1],b=s[i];return a[key]+(b[key]-a[key])*(extra-a.extra)/(b.extra-a.extra)}
 
 function renderLevers(){
  const done=lastDone(3),cats={};
  done.forEach(m=>Object.entries(m.expenses).forEach(([c,v])=>cats[c]=(cats[c]||0)+v/done.length));
  const top=Object.entries(cats).filter(([c])=>c!=='(sans catégorie)').sort((a,b)=>b[1]-a[1]).slice(0,6);
  $('levers').replaceChildren(...top.map(([c,avgv])=>{
-  const g=el('span',{className:'gain'}),setPct=pct=>{if(pct)fut.levers[c]={pct,gain:avgv*pct/100};else delete fut.levers[c];
-   g.textContent=pct?`+${eur(avgv*pct/100)}/mois`:'';row.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.p===pct));updateFuture()};
-  const seg=el('div',{className:'seg2'},[0,10,20,30].map(p=>{const b=el('button',{type:'button',textContent:p?`−${p} %`:'Aucune',onclick:()=>setPct(p)});b.dataset.p=p;b.setAttribute('aria-pressed',p===0);return b}));
+  const g=el('span',{className:'gain'}),setPct=pct=>{if(pct)levers[c]={pct,gain:avgv*pct/100};else delete levers[c];
+   g.textContent=pct?`+${eur(avgv*pct/100)}/mois`:'';row.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.p===pct));renderLeverSum()};
+  const seg=el('div',{className:'seg2'},[0,10,20,30].map(p=>{const b=el('button',{type:'button',textContent:p?`−${p} %`:'Aucune',onclick:()=>setPct(p)});b.dataset.p=p;b.setAttribute('aria-pressed',(levers[c]?.pct||0)===p);return b}));
   const row=el('div',{className:'lrow'},[bubble(c),el('span',{className:'name'},[c,el('small',{textContent:`${eur(avgv)} par mois en moyenne`})]),seg,g]);
+  if(levers[c])g.textContent=`+${eur(levers[c].gain)}/mois`;
   return row}));
+ renderLeverSum();
 }
 
 function renderLeverSum(){
- const g=leverGain(),Y=fut.years,mc=Math.pow(1+fut.rc/100,1/12)-1,n=Y*12;
- const fv=g*(mc?(Math.pow(1+mc,n)-1)/mc:n);
- $('lSum').innerHTML=g>0?`En réduisant ces dépenses, tu libères <b>${eur(g)} par mois</b>, soit environ <b>${eur(fv)}</b> de plus dans ${Y} an${Y>1?'s':''} (placés sur un livret à ${String(fut.rc).replace('.',',')} %). C'est déjà compté dans le simulateur.`
-  :`Aucun levier choisi. Un petit effort sur une seule catégorie, répété chaque mois, finit par peser lourd.`;
+ const g=leverGain();
+ if(!g||!plan){$('lSum').textContent='Aucun levier sélectionné.';return}
+ const top=plan.sensitivity[plan.sensitivity.length-1].extra,x=Math.min(g,top),more=interp(x,'nw10')-plan.sensitivity[0].nw10;
+ $('lSum').replaceChildren('Économie : ',el('b',{textContent:`${eur(g)} par mois`}),' · patrimoine à 10 ans : ',el('b',{textContent:`+${eur(more)}`}),
+  (g>top?` (calcul plafonné à ${eur(top)} par mois)`:''));
+}
+
+/* the profile form */
+const FIELDS=['birth_year','situation','risk','job_start','job_net','spend_after','monthly','emergency_months','home_enabled','home_price','home_year','home_down_pct','fi_enabled','fi_spending','fi_rate','rate_livret','rate_pea','volatility','inflation','horizon'];
+
+function fillForm(){
+ const pr=plan.profile;
+ $('pf_situation').replaceChildren(...Object.entries(plan.situations).map(([v,t])=>el('option',{value:v,textContent:t})));
+ for(const f of FIELDS){const i=$('pf_'+f);if(i.type==='checkbox')i.checked=!!pr[f];else i.value=pr[f]??''}
+ $('pf_monthly_h').textContent=`vide : ${eur(plan.capacity.suggested)} (médiane 12 mois, moyenne ${eur(plan.capacity.mean)})`;
+ $('pf_spend_after_h').textContent=`vide : ${eur(plan.capacity.spend_after)} (dépenses actuelles + 25 %)`;
+ const sync=()=>{for(const f of ['home_price','home_year','home_down_pct'])$('pf_'+f).disabled=!$('pf_home_enabled').checked;
+  for(const f of ['fi_spending','fi_rate'])$('pf_'+f).disabled=!$('pf_fi_enabled').checked};
+ $('pf_home_enabled').onchange=$('pf_fi_enabled').onchange=sync;sync();
+}
+
+$('pForm').onsubmit=async e=>{e.preventDefault();$('pErr').textContent='';
+ const profile={};for(const f of FIELDS){const i=$('pf_'+f);profile[f]=i.type==='checkbox'?i.checked:i.value.trim()}
+ $('pSave').disabled=true;$('pSave').textContent='Calcul en cours…';
+ try{
+  const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'dashboard'},body:JSON.stringify({action:'save',profile})});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||('erreur '+r.status));
+  memo.plan=null;await renderPlan();$('pErr').className='up';$('pErr').textContent='Enregistré : la stratégie est à jour.';
+ }catch(err){$('pErr').className='down';$('pErr').textContent='Impossible d\'enregistrer : '+err.message}
+ finally{$('pSave').disabled=false;$('pSave').textContent='Enregistrer et recalculer'}};
+
+$('pReal').onchange=e=>{real=e.target.checked;if(plan)renderProjection()};
+
+
+async function renderPlan(){
+ try{if(!memo.plan)memo.plan=await json('/api/plan')}catch(e){fail($('pSteps'),'Stratégie indisponible : '+e.message,renderPlan);return}
+ if(page!=='future')return;
+ plan=memo.plan;
+ renderHead();renderDiag();renderSteps();renderRecs();renderProjection();renderStress();fillForm();renderLevers();
 }
 
 /* goals = Firefly III piggy banks (tirelires) */
@@ -97,14 +188,17 @@ let editing=null;
 async function renderGoals(){
  let d=memo.goals;
  try{if(!d)d=memo.goals=await json('/api/goals')}catch(e){fail($('goals'),'Tirelires indisponibles',renderGoals);return}
- if(page!=='future')return;
+ if(page!=='goals')return;
+ try{if(!memo.plan)memo.plan=await json('/api/plan')}catch{}
+ plan=memo.plan;
+ if(page!=='goals')return;
  const keep=$('gAcc').value;
  $('gAcc').replaceChildren(...d.accounts.map(a=>el('option',{value:a.name,textContent:`${a.name} · ${eur2(a.free)} libre`})));
  if(keep)$('gAcc').value=keep;
- const capacity=fut.S0||0,due=d.goals.filter(g=>g.status!=='reached'&&g.needed_monthly),need=due.reduce((a,g)=>a+g.needed_monthly,0);
- const best=Math.max(capacity,fut.avg3||0);
+ const capacity=plan?plan.capacity.now:0,due=d.goals.filter(g=>g.status!=='reached'&&g.needed_monthly),need=due.reduce((a,g)=>a+g.needed_monthly,0);
+ const best=capacity;
  $('gSummary').textContent=!d.goals.length?'Aucune tirelire pour le moment.':
-  due.length?`Pour tenir tes échéances, il faut ${eur(need)} par mois. Ton épargne est de ${eur(capacity)} par mois en moyenne sur 6 mois (${eur(fut.avg3||0)} sur les 3 derniers)${need<=capacity?' : c\'est jouable.':need<=best?' : c\'est jouable à ton rythme récent.':' : il manque '+eur(need-best)+' par mois. Décale une échéance ou utilise les leviers plus bas.'}`
+  due.length?`Pour tenir tes échéances, il faut ${eur(need)} par mois. Ta capacité d'épargne est d'environ ${eur(capacity)} par mois${need<=capacity?' : c\'est jouable.':' : il manque '+eur(need-best)+' par mois. Décale une échéance ou utilise les leviers.'}`
   :`${d.goals.length} tirelire${d.goals.length>1?'s':''} suivie${d.goals.length>1?'s':''}.`;
  $('goals').replaceChildren(...(d.goals.length?d.goals.map(g=>{
   const pct=g.target?Math.min(g.balance/g.target*100,100):0,[label,cls]=STATUS[g.status]||['',''];
@@ -113,7 +207,7 @@ async function renderGoals(){
   if(g.eta)facts.push(['Arrivée estimée',mlong(g.eta)]);
   if(g.deadline)facts.push(['Échéance',dlong(g.deadline)]);
   if(g.needed_monthly)facts.push(['Pour tenir l\'échéance',`${eur(g.needed_monthly)} / mois`]);
-  const head=el('div',{className:'gh'},[el('div',{className:'bubble',textContent:'🎯'}),el('div',{className:'gt'},[el('b',{textContent:g.name}),el('small',{textContent:(g.kind==='piggy'?'Tirelire · ':'Objectif sur compte · ')+g.source})]),el('span',{className:'pill '+cls,textContent:label})]);
+  const head=el('div',{className:'gh'},[el('div',{className:'bubble',textContent:icon(g.name)}),el('div',{className:'gt'},[el('b',{textContent:g.name}),el('small',{textContent:(g.kind==='piggy'?'Tirelire · ':'Objectif sur compte · ')+g.source})]),el('span',{className:'pill '+cls,textContent:label})]);
   let act=null;
   if(g.kind==='piggy'){
    const amt=el('input',{type:'number',min:'0',step:'1',placeholder:'Montant',inputMode:'decimal',className:'mini'});
@@ -122,11 +216,11 @@ async function renderGoals(){
     try{await gPost({action:'move',name:g.name,amount:sign*v});renderGoals()}catch(e){msg.textContent=e.message}};
    act=el('div',{className:'gact'},[amt,el('button',{className:'btn small primary',type:'button',textContent:'Verser',onclick:go(1)}),el('button',{className:'btn small',type:'button',textContent:'Retirer',onclick:go(-1)}),
     el('button',{className:'btn small',type:'button',textContent:'Modifier',onclick:()=>openGoalForm(g)}),el('button',{className:'btn small',type:'button',textContent:'Supprimer',onclick:()=>removeGoal(g.name)}),
-    el('small',{textContent:g.free!==null&&g.free!==undefined?`Libre sur le compte : ${eur2(g.free)}`:''}),msg]);
+    g.free!==null&&g.free!==undefined?(g.free<0?el('small',{className:'down',title:'Les tirelires de ce compte réservent plus que son solde : retire de l\'argent d\'une tirelire ou approvisionne le compte.',textContent:`⚠ ${g.source} ne couvre plus ses tirelires : ${eur2(-g.free)} réservés en trop`}):el('small',{textContent:`Libre sur le compte : ${eur2(g.free)}`})):el('small'),msg]);
   }
   return el('div',{className:'goal'},[head,track,el('div',{className:'gnums'},[el('span',{},[el('b',{textContent:eur2(g.balance)}),' sur '+eur(g.target)]),el('span',{textContent:Math.round(pct)+' %'})]),
    el('div',{className:'facts'},facts.map(([k,v])=>el('span',{},[k+' : ',el('b',{textContent:v})]))),...(act?[act]:[])]);
- }):[el('div',{className:'empty',textContent:'Crée ta première tirelire avec le bouton ci-dessus.'})]));
+ }):[el('div',{className:'empty',textContent:'Aucune tirelire'})]));
 }
 
 function openGoalForm(g){
@@ -140,7 +234,7 @@ function openGoalForm(g){
 async function gPost(body){
  const r=await fetch('/api/piggy',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'dashboard'},body:JSON.stringify(body)});
  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||('erreur '+r.status));
- memo.goals=null;
+ memo.goals=null;memo.plan=null;
 }
 
 async function removeGoal(name){
@@ -160,6 +254,9 @@ $('gForm').onsubmit=async e=>{e.preventDefault();$('gErr').textContent='';
   $('gForm').hidden=true;renderGoals()}catch(err){$('gErr').textContent='Impossible d\'enregistrer : '+err.message}};
 
 export function renderFuture(){
- if(!fut.ready){initFuture();renderLevers()}
- updateFuture();renderGoals();
+ renderPlan();
+}
+
+export function renderGoalsPage(){
+ renderGoals();
 }

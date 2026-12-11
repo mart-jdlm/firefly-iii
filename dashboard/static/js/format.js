@@ -1,5 +1,4 @@
 /* Pure formatting helpers (no DOM): euros, dates, labels, text cleanup. */
-import { ICONS } from './consts.js';
 
 const nf=d=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:d,minimumFractionDigits:d});
 
@@ -13,7 +12,7 @@ export const mlabel=(m,long)=>{const[y,mo]=m.split('-').map(Number);return new I
 
 export const dlabel=d=>new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d+'T12:00:00'));
 
-export const icon=name=>{const m=ICONS.find(([re])=>re.test(name||''));return m?m[1]:(name||'?').trim().charAt(0).toUpperCase()};
+export const icon=name=>(name||'?').trim().charAt(0).toUpperCase();
 
 export const avg=l=>l.length?l.reduce((a,b)=>a+b,0)/l.length:0;
 

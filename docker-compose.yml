@@ -211,6 +211,8 @@ services:
       - "127.0.0.1:8787:8787"
     volumes:
       - ./patrimoine:/patrimoine:ro
+      # the one place the dashboard writes to: the trip edited on the page (patrimoine/cairn/voyage.json)
+      - ./patrimoine/cairn:/data
       - ./bilans:/bilans:ro
 
 volumes:

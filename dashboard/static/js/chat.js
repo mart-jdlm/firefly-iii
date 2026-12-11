@@ -2,14 +2,16 @@
 import { PAGES } from './consts.js';
 import { $, el } from './dom.js';
 import { esc, mlabel } from './format.js';
-import { all, memo, page, sel } from './state.js';
+import { NONE, all, filtering, hooks, page, range, sel, txf } from './state.js';
 
 const SUGGEST={
  overview:["Fais-moi un point sur mon patrimoine","Comment évolue mon épargne ces derniers mois ?","Puis-je me payer un voyage à 600 € en mars ?"],
  budget:["Où puis-je réduire mes dépenses ce mois-ci ?","Pourquoi mon budget Divers est-il dépassé ?","Compare ce mois à mes moyennes"],
  transactions:["Y a-t-il des dépenses inhabituelles ce mois-ci ?","Quelles transactions n'ont pas de catégorie ?"],
  invest:["Simule 50 € par mois sur mon PEA pendant 10 ans","Que faut-il savoir avant d'acheter mon premier ETF ?"],
- trip:["Où en est mon budget voyage ?","À ce rythme, vais-je dépasser mon budget ?"],
+ future:["Analyse la stratégie","Quel ETF pour le PEA ?","Salaire nécessaire pour acheter en 2032","Effet de 100 € d'épargne en plus par mois"],
+ trip:["Où en est mon budget voyage ?","Combien dois-je mettre de côté par mois ?","Quelles nuits me reste-t-il à réserver ?","Classe mes dépenses non classées du voyage"],
+ goals:["Où en sont mes tirelires ?","Quelle tirelire dois-je remplir en premier ?"],
  recurring:["Quels abonnements pourrais-je résilier ?","Combien me coûtent mes abonnements par an ?"]};
 
 let chatSession=null,chatBusy=false;
@@ -27,12 +29,20 @@ function chatStart(){
  msgs.append(box);
 }
 
+/* what the user is looking at, so "this month" or "this page" means the same for the assistant */
 function context(){
- const m=all?mlabel(all.months[sel].month,true):'';
- return `(Contexte : l'utilisateur consulte la page « ${PAGES[page]} »${page==='budget'||page==='transactions'?`, mois affiché : ${m}`:''}.)\n`;
+ const m=all?mlabel(all.months[sel].month,true):'',parts=[`page « ${PAGES[page]} »`];
+ if(['overview','budget','transactions','review'].includes(page)&&m)parts.push(`mois affiché : ${m} (${all.months[sel].month})`);
+ if(['overview','assets'].includes(page))parts.push(`période des graphiques : ${range} mois`);
+ if(page==='transactions'&&filtering()){
+  const f=[txf.q&&`recherche « ${txf.q} »`,txf.cat&&`catégorie ${txf.cat===NONE?'(aucune)':txf.cat}`,txf.bud&&`budget ${txf.bud===NONE?'(aucun)':txf.bud}`,
+   txf.type!=='all'&&`type ${txf.type}`,txf.period==='custom'?`du ${txf.from} au ${txf.to}`:txf.period!=='month'&&`période ${txf.period}`].filter(Boolean);
+  parts.push('filtres : '+f.join(', '));
+ }
+ return `(Contexte : l'utilisateur consulte le dashboard, ${parts.join(' ; ')}. dashboard_view donne ce que montre chaque onglet, dashboard_action fait ce que font ses formulaires.)\n`;
 }
 
-async function chatAsk(text){
+export async function chatAsk(text){
  text=(text||'').trim();if(!text||chatBusy)return;
  msgs.querySelector('.sugg')?.remove();
  say(text,'me');$('chatQ').value='';$('chatQ').style.height='';
@@ -41,8 +51,9 @@ async function chatAsk(text){
   const r=await fetch('/chat/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:context()+text,session:chatSession})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
   chatSession=j.session;w.className='m bot';w.innerHTML=fmt(j.answer||'(pas de réponse)');
-  // the assistant may have changed data (categories, goals, PEA): drop what is cached
-  memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;
+  // the assistant may have changed data: its writes made the server drop its cache, so load again
+  // (same month and page) to show the app as it is now
+  hooks.reload();
  }catch(e){w.className='m err';w.textContent='Erreur : '+e.message}
  chatBusy=false;$('chatSend').disabled=false;msgs.scrollTop=msgs.scrollHeight;
 }

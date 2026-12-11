@@ -1,7 +1,7 @@
 /* Pure logic of the dashboard: no DOM, no fetch, no shared state. Everything the pages decide
    (projections, alerts, insights, comparisons, sorting, CSV) is computed here from plain data,
    so it can be tested on its own (see dashboard/tests/js). */
-import { avg, eur, eur2, mlabel } from './format.js';
+import { avg, esc, eur, eur2, mlabel } from './format.js';
 
 export const INFLATION = 0.02;
 export const PER_MONTH = { monthly: 1, yearly: 1 / 12, weekly: 52 / 12, quarterly: 1 / 3, 'half-year': 1 / 6 };
@@ -50,9 +50,9 @@ export function computeAlerts({ budgets, bills, months, now }) {
     const day = now.getDate(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     budgets.filter(x => x.limit).forEach(x => {
       const pct = x.spent / x.limit * 100, proj = day >= 7 ? x.spent / day * dim : 0;
-      if (pct >= 100) out.push(['🚨', 'down', `${x.name} : budget dépassé`, `Dépassé de ${eur(x.spent - x.limit)} (${eur(x.spent)} sur ${eur(x.limit)}).`, 2]);
-      else if (pct >= 80) out.push(['⚠️', 'warn', `${x.name} : ${Math.round(pct)} % du budget utilisé`, `Il reste ${eur(x.limit - x.spent)} pour ${dim - day} jour${dim - day > 1 ? 's' : ''}.`, 1]);
-      else if (pct >= 50 && proj > x.limit * 1.1) out.push(['📈', 'warn', `${x.name} : rythme trop rapide`, `À ce rythme, le budget serait dépassé d'environ ${eur(proj - x.limit)} d'ici la fin du mois.`, 0]);
+      if (pct >= 100) out.push(['🚨', 'down', `${x.name} : budget dépassé`, `${eur(x.spent)} dépensés sur ${eur(x.limit)} prévus (+${eur(x.spent - x.limit)})`, 2]);
+      else if (pct >= 80) out.push(['⚠️', 'warn', `${x.name} : ${Math.round(pct)} % du budget consommé`, `${eur(x.spent)} sur ${eur(x.limit)}, il reste ${eur(x.limit - x.spent)}`, 1]);
+      else if (pct >= 50 && proj > x.limit * 1.1) out.push(['📈', 'warn', `${x.name} : rythme de dépense élevé`, `Au rythme actuel, dépassement estimé de ${eur(proj - x.limit)} d'ici la fin du mois`, 0]);
     });
     budgetCount = out.length;
     out.sort((p, q) => q[4] - p[4]);
@@ -62,13 +62,13 @@ export function computeAlerts({ budgets, bills, months, now }) {
     const inDays = u => Math.round((new Date(u.date + 'T12:00:00') - today) / DAY);
     bills.upcoming.filter(u => inDays(u) >= 0 && inDays(u) <= 3).forEach(u => {
       const n = inDays(u);
-      out.push(['📅', '', `${u.name} : ${eur2(u.amount)}`, n === 0 ? "Prélèvement prévu aujourd'hui." : n === 1 ? 'Prélèvement prévu demain.' : `Prélèvement prévu dans ${n} jours.`, 0]);
+      out.push(['📅', '', `${u.name} : ${eur2(u.amount)}`, n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : `Dans ${n} jours`, 0]);
     });
   }
   const { spend, months: rw } = runway(months);
   if (rw !== null && rw < 3) {
     const m = rw.toFixed(1).replace('.', ',');
-    out.push(['🛟', rw < 1 ? 'down' : 'warn', `Autonomie : ${m} mois`, `Tes liquidités couvrent ${m} mois de dépenses (${eur(spend)}/mois). Les experts recommandent au moins 3 mois.`, 1]);
+    out.push(['🛟', rw < 1 ? 'down' : 'warn', `Autonomie : ${m} mois`, `Les liquidités couvrent ${m} mois de dépenses (${eur(spend)} par mois). Repère : 3 mois minimum`, 1]);
   }
   return { items: out.map(a => a.slice(0, 4)), budgetCount };
 }
@@ -80,36 +80,40 @@ export function extraAlerts(data) {
   if (!data) return [];
   const out = [], m = data.uncategorised;
   (data.unusual || []).forEach(u => out.push(['🔍', 'warn', `Dépense inhabituelle : ${eur2(u.amount)}`,
-    `${u.description.length > 48 ? u.description.slice(0, 47) + '…' : u.description} (${u.category}) : d'habitude environ ${eur(u.usual)}.`,
+    `${u.description.length > 48 ? u.description.slice(0, 47) + '…' : u.description} · ${u.category} · montant habituel : ${eur(u.usual)}`,
     { month: u.date.slice(0, 7), cat: u.category }]));
   (data.price_changes || []).forEach(c => out.push(['🏷️', c.now > c.before ? 'warn' : '', `${c.name} : ${c.now > c.before ? 'hausse' : 'baisse'} de prix`,
-    `Dernier prélèvement ${eur2(c.now)} contre ${eur2(c.before)} le précédent.`, { month: c.date.slice(0, 7), q: c.name }]));
-  if (m && m.count) out.push(['🗂️', '', `${m.count} transaction${m.count > 1 ? 's' : ''} sans catégorie`,
-    `${eur(m.amount)} à classer en ${mlabel(m.month, true).split(' ')[0]}.`, { month: m.month, cat: 'none' }]);
+    `Dernier prélèvement ${eur2(c.now)}, le précédent ${eur2(c.before)}`, { month: c.date.slice(0, 7), q: c.name }]));
+  (data.overbooked || []).forEach(o => out.push(['•', 'warn', `${o.account} : tirelires supérieures au solde`,
+    `${eur2(o.missing)} réservés en trop par rapport au solde du compte`, { page: 'goals' }]));
+  if (m && m.count) out.push(['•', '', `${m.count} transaction${m.count > 1 ? 's' : ''} sans catégorie`,
+    `${eur(m.amount)} à classer, ${mlabel(m.month, true)}`, { month: m.month, cat: 'none' }]);
   return out;
 }
 
 /** "À retenir": up to 5 [emoji, html] lines from the last complete month, the 3 before it and the
  *  next bill (`bills` may be null). */
+const de = m => (/^[aeiouhéèêô]/i.test(m) ? "d'" : 'de ') + m;
+
 export function computeInsights(months, bills) {
   const out = [], n = months.length, done = months[Math.max(0, n - 2)], prev = months.slice(Math.max(0, n - 5), n - 2);
   const monthName = mlabel(done.month, true).split(' ')[0];
   if (done.earned > 0 || done.saved) {
     const rate = done.earned > 0 ? Math.round(done.saved / done.earned * 100) : null;
     out.push(done.saved >= 0
-      ? ['💰', `En ${monthName}, tu as mis <b>${eur(done.saved)}</b> de côté${rate !== null ? ` (${rate} % de tes revenus)` : ''}.`]
-      : ['📉', `En ${monthName}, ton patrimoine a baissé de <b>${eur(-done.saved)}</b> hors marché.`]);
+      ? ['💰', `Épargne ${de(monthName)} : <b>${eur(done.saved)}</b>${rate !== null ? ` (${rate} % des revenus)` : ''}`]
+      : ['📉', `Patrimoine ${de(monthName)} : <b>−${eur(-done.saved)}</b> hors marché`]);
   }
   if (prev.length) {
     const a = avg(prev.map(p => p.spent)), d = done.spent - a;
-    if (a > 0 && Math.abs(d / a) > .08) out.push([d < 0 ? '✅' : '⚠️', `Tes dépenses de ${monthName} sont <b>${Math.abs(Math.round(d / a * 100))} % ${d < 0 ? 'sous' : 'au-dessus de'}</b> ta moyenne des ${prev.length} mois précédents.`]);
+    if (a > 0 && Math.abs(d / a) > .08) out.push([d < 0 ? '✅' : '⚠️', `Dépenses ${de(monthName)} : <b>${d < 0 ? '−' : '+'}${Math.abs(Math.round(d / a * 100))} %</b> par rapport à la moyenne des ${prev.length} mois précédents`]);
     const rises = Object.entries(done.expenses).map(([c, v]) => [c, v, avg(prev.map(p => p.expenses[c] || 0))])
       .filter(([, v, m]) => v - m > 40 && v > m * 1.3).sort((x, y) => (y[1] - y[2]) - (x[1] - x[2]));
-    if (rises.length) out.push(['🔺', `<b>${rises[0][0]}</b> grimpe : ${eur(rises[0][1])} contre ${eur(rises[0][2])} en moyenne.`]);
+    if (rises.length) out.push(['🔺', `<b>${esc(rises[0][0])}</b> : ${eur(rises[0][1])} contre ${eur(rises[0][2])} en moyenne`]);
   }
   if (bills && bills.upcoming.length) {
     const u = bills.upcoming[0];
-    out.push(['📅', `Prochain prélèvement : <b>${u.name}</b>, ${eur2(u.amount)} le ${frDay(u.date)}.`]);
+    out.push(['📅', `Prochain prélèvement : <b>${esc(u.name)}</b>, ${eur2(u.amount)} le ${frDay(u.date)}`]);
   }
   return out.slice(0, 5);
 }
@@ -208,6 +212,25 @@ export function matches(query, text) {
   const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const t = norm(text);
   return norm(query).split(/\s+/).filter(Boolean).every(w => t.includes(w));
+}
+
+/** What a transaction is on the page: "expense", "income" or "transfer". */
+export const txKind = t => (t.type === 'withdrawal' ? 'expense' : t.type === 'deposit' ? 'income' : 'transfer');
+
+/**
+ * The transactions the Transactions filters keep. `f` is {q, cat, bud, type} where cat / bud are
+ * '' (any), `none` (without one) or a name, and type is 'all' or a txKind. The text matches every
+ * word, ignoring case and accents, in the label, category, budget, accounts and notes, and an
+ * amount typed with a comma or a dot ("12,5" finds 12.50 €).
+ */
+export function filterTransactions(list, f, none) {
+  const words = (f.q || '').trim();
+  const amount = /^\d+([.,]\d{1,2})?$/.test(words) ? Number(words.replace(',', '.')) : null;
+  return list.filter(t => (f.type === 'all' || txKind(t) === f.type)
+    && (!f.cat || (f.cat === none ? !t.category : t.category === f.cat))
+    && (!f.bud || (f.bud === none ? !t.budget : t.budget === f.bud))
+    && (!words || (amount !== null && Math.abs(t.amount - amount) < 0.005)
+      || matches(words, [t.description, t.category, t.budget, t.source, t.destination, t.notes].filter(Boolean).join(' '))));
 }
 
 /* ---------- placements: gain per line, sorting, diversification ---------- */

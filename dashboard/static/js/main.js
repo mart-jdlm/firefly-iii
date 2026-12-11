@@ -3,7 +3,8 @@ import { json } from './api.js';
 import { renderAssets } from './assets.js';
 import { renderBudget } from './budget.js';
 import { chatToggle } from './chat.js';
-import { PAGES } from './consts.js';
+import { PAGES, SUBTITLE, sectionOf } from './consts.js';
+import { renderGoalsPage } from './future.js';
 import { $, el } from './dom.js';
 import { renderFuture } from './future.js';
 import { renderInvest } from './invest.js';
@@ -14,7 +15,7 @@ import { renderReview } from './review.js';
 import { all, hooks, memo, nav, offline, page, resetFilters, sel, setAll, setMonth, setOffline, setPage, setRange, setSel } from './state.js';
 import { renderTransactions } from './transactions.js';
 import './add.js';
-import { markMore } from './tabs.js';
+import './tabs.js';
 import './privacy.js';
 import './theme.js';
 import './layout.js';
@@ -28,12 +29,19 @@ function route(){
  if(page==='transactions'&&was!=='transactions'&&!nav.keep)resetFilters();
  nav.keep=false;
  document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='p-'+page);
- document.querySelectorAll('#nav a,#tabbar a,#moreSheet a').forEach(a=>{const on=a.dataset.page===page;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
- markMore(page);
- $('pageTitle').textContent=PAGES[page];document.title=PAGES[page]+' · Cairn';
+ const sec=sectionOf(page);
+ document.querySelectorAll('#nav a,#tabbar a').forEach(a=>{const on=a.dataset.page===sec.id;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ $('pageTitle').textContent=sec.label;$('pageSub').textContent=SUBTITLE[page]||'';document.title=PAGES[page]+' · Cairn';
+ renderSubnav(sec);
  $('monthnav').hidden=!(page==='budget'||page==='transactions');
  window.scrollTo(0,0);
  if(all)renderPage();
+}
+
+/* The tabs of the open section (none when it holds one page). */
+function renderSubnav(sec){
+ const nav=$('subnav');nav.hidden=sec.pages.length<2;
+ nav.replaceChildren(...sec.pages.map(([k,n])=>el('a',{href:'#/'+k,textContent:n,...(k===page?{'aria-current':'page'}:{})})));
 }
 
 function renderPage(){
@@ -43,6 +51,7 @@ function renderPage(){
  else if(page==='transactions')renderTransactions();
  else if(page==='invest')renderInvest();
  else if(page==='future')renderFuture();
+ else if(page==='goals')renderGoalsPage();
  else if(page==='review')renderReview();
  else if(page==='trip')renderTrip();
  else renderRecurring();
@@ -62,7 +71,7 @@ async function load(refresh,keep){
  const was=keep&&all?all.months[sel].month:null;
  if(!keep)$('err').style.display='none';
  document.body.classList.add('loading');
- if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null}
+ if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null;memo.plan=null}
  setOffline(false);
  try{
   setAll(await json(`/api/data?months=24${refresh?'&refresh=1':''}`));
@@ -88,7 +97,7 @@ $('ranges').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 
 $('prev').onclick=()=>setMonth(sel-1);$('next').onclick=()=>setMonth(sel+1);
 
-$('refresh').onclick=$('refreshM').onclick=()=>load(true);
+$('refresh').onclick=()=>load(true);
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>all&&renderPage());
 

@@ -30,8 +30,8 @@ function groups(q) {
   out.push(['Aller à', [...pages, ...acts]]);
   if (q) {
     const tax = memo.tax || { categories: [], budgets: [] };
-    out.push(['Catégories', tax.categories.filter(c => matches(q, c)).slice(0, 5).map(c => ({ icon: '🏷️', text: c, hint: 'Transactions', run: () => gotoCategory(c) }))]);
-    out.push(['Budgets', tax.budgets.filter(b => matches(q, b)).slice(0, 4).map(b => ({ icon: '🎯', text: b, hint: 'Dépenses', run: () => gotoBudget(b) }))]);
+    out.push(['Catégories', tax.categories.filter(c => matches(q, c)).slice(0, 5).map(c => ({ icon: '#', text: c, hint: 'Transactions', run: () => gotoCategory(c) }))]);
+    out.push(['Budgets', tax.budgets.filter(b => matches(q, b)).slice(0, 4).map(b => ({ icon: '◎', text: b, hint: 'Dépenses', run: () => gotoBudget(b) }))]);
   }
   return out.filter(([, rows]) => rows.length);
 }

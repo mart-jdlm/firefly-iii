@@ -4,6 +4,7 @@ import concurrent.futures
 import datetime as dt
 
 import firefly
+import goals
 import ttlcache
 
 
@@ -90,12 +91,12 @@ def range_transactions(start: str, end: str) -> list[dict]:
 
 
 def taxonomy() -> dict:
-    """Names of the categories and budgets, for the pickers of the transaction editor."""
+    """Names of the categories, budgets, everyday accounts and piggy banks, for the pickers."""
     names = lambda path: sorted((r["attributes"]["name"] for r in firefly.api_all(path)), key=str.casefold)
     accounts = [a["attributes"]["name"] for a in firefly.api_all("/accounts", {"type": "asset"})
-                if a["attributes"]["active"] and not a["attributes"]["name"].startswith((firefly.DEBT_PREFIX, firefly.INVESTMENT_PREFIX))]
+                if a["attributes"]["active"] and not a["attributes"]["name"].startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))]
     return {"categories": [c for c in names("/categories") if c != "Valorisation"],
-            "budgets": names("/budgets"), "accounts": sorted(accounts, key=str.casefold)}
+            "budgets": names("/budgets"), "accounts": sorted(accounts, key=str.casefold), "piggies": names("/piggy-banks")}
 
 
 RULE_GROUP = "Catégorisation automatique"
@@ -138,7 +139,7 @@ def categorize(body: dict) -> dict:
     if current is None:
         raise ValueError("Transaction introuvable")
     if current["category_name"] == "Valorisation":
-        raise ValueError("Les valorisations du PEA sont gérées automatiquement")
+        raise ValueError("Les valorisations (PEA, assurance vie) ne se modifient pas ici")
     if current["type"] != "withdrawal":
         budget = ""  # only spending has a budget
     firefly.api_write("PUT", f"/transactions/{group}", {
@@ -179,7 +180,7 @@ def apply_suggestion(body: dict) -> None:
         "transactions": [{"transaction_journal_id": str(journal), "category_name": category}]})
 
 
-def create_transaction(body: dict) -> None:
+def create_transaction(body: dict, tags: list[str] | None = None) -> None:
     """Record an expense or an income on an everyday account (cash, a payment the bank import will
     not bring). Firefly III's rules run on it, so it is filed like the imported ones unless a
     category is given."""
@@ -218,6 +219,8 @@ def create_transaction(body: dict) -> None:
         entry["category_name"] = category
     if budget:
         entry["budget_name"] = budget
+    if tags:
+        entry["tags"] = tags
     firefly.api_write("POST", "/transactions", {"apply_rules": True, "fire_webhooks": False, "error_if_duplicate_hash": False,
                                         "transactions": [entry]})
 
@@ -301,4 +304,9 @@ def alerts_data() -> dict:
     months = [f"{y}-{m:02d}" for y, m in firefly.months_back(5)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         history = dict(zip(months, pool.map(lambda m: ttlcache.cached(f"/api/transactions{m}", lambda: month_transactions(m)), months)))
-    return alerts_from(history, today)
+    result = alerts_from(history, today)
+    try:
+        result["overbooked"] = goals.overbooked()
+    except Exception:  # piggy banks are a bonus here: never lose the other alerts for them
+        result["overbooked"] = []
+    return result

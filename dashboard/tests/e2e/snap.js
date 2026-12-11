@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = process.env.CAIRN_URL || 'http://127.0.0.1:8787';
 const FILE = process.env.BASELINE || '/d/tests/e2e/baseline.json';
-const PAGES = ['overview', 'assets', 'budget', 'transactions', 'invest', 'future', 'recurring'];
+const PAGES = ['overview', 'assets', 'invest', 'budget', 'recurring', 'transactions', 'goals', 'future', 'trip', 'review'];
 const save = process.argv[2] === 'save';
 const problems = [];
 
@@ -29,10 +29,7 @@ async function snapshot(browser) {
   await p.fill('#q', ''); await click('#ftype [data-t="expense"]'); snap['tx-expense'] = await txt();
   await click('#ftype [data-t="income"]'); snap['tx-income'] = await txt();
   await go('recurring'); for (const s of ['name', 'freq', 'cost']) { await click(`#bSort [data-s="${s}"]`); snap['bills-' + s] = await txt(); }
-  await go('future'); await p.fill('#fS', '250'); await p.fill('#fYears', '20'); await p.dispatchEvent('#fYears', 'input'); await p.waitForTimeout(500);
-  snap['future-250-20y'] = await txt();
-  await click('#levers .lrow:nth-child(1) [data-p="20"]'); snap['future-lever'] = await txt();
-  await click('#gNew'); snap['future-goalform-open'] = String(!(await p.evaluate(() => document.getElementById('gForm').hidden)));
+  await go('goals'); await click('#gNew'); snap['goals-form-open'] = String(!(await p.evaluate(() => document.getElementById('gForm').hidden)));
   await go('transactions');
   let csv = ''; await p.exposeFunction('grab', t => { csv = t; });
   await p.evaluate(() => { const O = Blob; window.Blob = class extends O { constructor(parts, o) { super(parts, o); window.grab(parts[0]); } }; HTMLAnchorElement.prototype.click = function () {}; });

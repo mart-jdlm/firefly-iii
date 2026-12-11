@@ -193,6 +193,32 @@ def line_history(symbol: str, span: str) -> dict:
     return {"symbol": symbol, "span": span, "prices": [day for day in prices if day[0] >= since]}
 
 
+def life_contracts() -> list[dict]:
+    """Life insurance contracts: balance, money paid in (valuations left out), monthly payments."""
+    out = []
+    for account in firefly.api_all("/accounts", {"type": "asset"}):
+        name = account["attributes"]["name"]
+        if not name.startswith(firefly.LIFE_PREFIX) or not account["attributes"]["active"]:
+            continue
+        monthly: dict[str, float] = {}
+        for group in firefly.api_all(f"/accounts/{account['id']}/transactions", {"type": "all"}):
+            for t in group["attributes"]["transactions"]:
+                if t["category_name"] == "Valorisation":
+                    continue
+                amount = float(t["amount"])
+                if t["destination_id"] == account["id"]:
+                    pass
+                elif t["source_id"] == account["id"]:
+                    amount = -amount
+                else:
+                    continue
+                monthly[t["date"][:7]] = round(monthly.get(t["date"][:7], 0) + amount, 2)
+        out.append({"name": name, "balance": firefly.money(account["attributes"]["current_balance"]),
+                    "invested": firefly.money(sum(monthly.values())), "contributions": monthly,
+                    "opened": min(monthly) if monthly else None, "notes": account["attributes"].get("notes") or ""})
+    return out
+
+
 def pea_data() -> dict:
     accounts = [a for a in firefly.api_all("/accounts", {"type": "asset"})
                 if a["attributes"]["name"].startswith(firefly.INVESTMENT_PREFIX)]
@@ -247,4 +273,4 @@ def pea_data() -> dict:
             "contributions": monthly, "flows": flows,
             "dividends": sorted(extras["dividend"], key=lambda e: e["date"]),
             "fees": sorted(extras["fee"], key=lambda e: e["date"]), "positions": positions, "cash": firefly.money(cash),
-            "benchmark": benchmark_data(flows), "breakdown": read_breakdown()}
+            "benchmark": benchmark_data(flows), "breakdown": read_breakdown(), "life": life_contracts()}

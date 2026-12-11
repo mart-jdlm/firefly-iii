@@ -32,7 +32,7 @@ def net_worth_at(date: str) -> dict:
             name, balance = attr["name"], firefly.money(attr["current_balance"])
             if attr["type"] == "liabilities" or name.startswith(firefly.DEBT_PREFIX):
                 group = "dettes"
-            elif name.startswith(firefly.INVESTMENT_PREFIX):
+            elif name.startswith(firefly.INVESTMENT_PREFIXES):
                 group = "investissements"
             elif attr["account_role"] == "savingAsset":
                 group = "epargne"
@@ -66,8 +66,8 @@ def month_figures(year: int, month: int, everyday: list[str], investments: list[
 def build(months: int) -> dict:
     accounts = firefly.api_all("/accounts", {"type": "asset"})
     names = {a["id"]: a["attributes"]["name"] for a in accounts}
-    investments = [i for i, n in names.items() if n.startswith(firefly.INVESTMENT_PREFIX)]
-    everyday = [i for i, n in names.items() if not n.startswith((firefly.DEBT_PREFIX, firefly.INVESTMENT_PREFIX))]
+    investments = [i for i, n in names.items() if n.startswith(firefly.INVESTMENT_PREFIXES)]
+    everyday = [i for i, n in names.items() if not n.startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))]
 
     # One extra month before the first, to know how much net worth moved during it.
     periods = firefly.months_back(months + 1)
@@ -87,6 +87,9 @@ def build(months: int) -> dict:
         "generated": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "currency": "EUR",
         "months": result,
+        # Net worth at the end of the month before the first one, so a change "over N months"
+        # can start where the first month started, as the overview's total does.
+        "start": rows[0]["net_worth"],
     }
 
 
@@ -96,7 +99,7 @@ def expense_tree(month: str) -> dict:
     year, mon = map(int, month.split("-"))
     start, end = firefly.month_bounds(year, mon)
     names = {a["id"]: a["attributes"]["name"] for a in firefly.api_all("/accounts", {"type": "asset"})}
-    everyday = {i for i, n in names.items() if not n.startswith((firefly.DEBT_PREFIX, firefly.INVESTMENT_PREFIX))}
+    everyday = {i for i, n in names.items() if not n.startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))}
     # Widened by a day and checked below, so the bounds are inclusive whatever the operators do.
     query = (f"type:withdrawal date_after:{dt.date.fromisoformat(start) - dt.timedelta(days=1)} "
              f"date_before:{dt.date.fromisoformat(end) + dt.timedelta(days=1)}")
@@ -122,18 +125,21 @@ def expense_tree(month: str) -> dict:
 def month_budgets(month: str) -> list[dict]:
     year, mon = map(int, month.split("-"))
     start, end = firefly.month_bounds(year, mon)
-    result = []
-    for b in firefly.api_all("/budgets"):
-        attr = b["attributes"]
-        if not attr["active"]:
-            continue
+
+    def one(b: dict) -> dict:
         limits = firefly.api(f"/budgets/{b['id']}/limits", {"start": start, "end": end})["data"]
         amount = sum(float(l["attributes"]["amount"]) for l in limits)
         spent = sum(float(x["sum"]) for x in
                     firefly.api(f"/budgets/{b['id']}", {"start": start, "end": end})["data"]["attributes"]["spent"])
-        result.append({"name": attr["name"], "limit": firefly.money(amount) if limits else None,
-                       "spent": firefly.money(-spent)})
-    return result
+        a = b["attributes"]
+        default = firefly.money(a.get("auto_budget_amount")) if a.get("auto_budget_type") in ("reset", "rollover") else None
+        return {"name": a["name"], "limit": firefly.money(amount) if limits else None,
+                "spent": firefly.money(-spent), "default": default}
+
+    active = [b for b in firefly.api_all("/budgets") if b["attributes"]["active"]]
+    # Two calls per budget: run side by side rather than one after the other.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(one, active))
 
 
 def bills_data() -> dict:
@@ -145,7 +151,7 @@ def bills_data() -> dict:
         if not attr["active"]:
             continue
         average = firefly.money((float(attr["amount_min"]) + float(attr["amount_max"])) / 2)
-        bills.append({"name": attr["name"], "amount": average, "frequency": attr["repeat_freq"],
+        bills.append({"id": b["id"], "date": attr["date"][:10], "name": attr["name"], "amount": average, "frequency": attr["repeat_freq"],
                       "min": firefly.money(attr["amount_min"]), "max": firefly.money(attr["amount_max"])})
         for date in attr["pay_dates"]:
             if today.isoformat() <= date[:10] <= end.isoformat():

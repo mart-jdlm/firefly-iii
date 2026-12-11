@@ -3,7 +3,8 @@
 Runs over stdio in the `assistant` container, launched on demand by Claude Code (.mcp.json), or as an
 HTTP service (`assistant-http`, MCP_TRANSPORT=http) reachable on the tailnet only.
 Needs FIREFLY_URL and FIREFLY_TOKEN; reads and edits the PEA positions in PEA_POSITIONS and the
-savings goals in GOALS_FILE.
+savings goals in GOALS_FILE. The trip tools go through the dashboard's API (DASHBOARD_URL), so the
+assistant sees and changes exactly what the dashboard's Voyage page shows.
 """
 
 import calendar
@@ -23,16 +24,21 @@ FIREFLY_URL = os.environ.get("FIREFLY_URL", "http://app:8080").rstrip("/")
 FIREFLY_TOKEN = os.environ["FIREFLY_TOKEN"]
 PEA_POSITIONS = os.environ.get("PEA_POSITIONS", "/patrimoine/pea.txt")
 GOALS_FILE = os.environ.get("GOALS_FILE", "/patrimoine/objectifs.json")
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://dashboard:8787").rstrip("/")
 
 # Asset accounts that are not money the user spends from: family debts (negative balance = what
 # the user owes) and the PEA (balance kept at market value by cron/valuation.sh).
 DEBT_PREFIX = "Dette"
 INVESTMENT_PREFIX = "PEA"
+LIFE_PREFIX = "Assurance vie"
+INVESTMENT_PREFIXES = (INVESTMENT_PREFIX, LIFE_PREFIX)
 
 INSTRUCTIONS = f"""\
 Personal finances of one person in France, from their Firefly III instance. Amounts are in EUR.
 - Accounts named "{DEBT_PREFIX} <person>" are informal family debts kept as asset accounts: a negative
   balance is what the user owes that person. They are already counted (negatively) in net worth.
+- "{LIFE_PREFIX} ..." accounts are life insurance contracts (investments); their value is typed by the
+  user (dashboard_action form "value"), the gap going to category "Valorisation".
 - The "{INVESTMENT_PREFIX} ..." account is a stock savings plan whose balance is set to its market value every
   day; category "Valorisation" holds those unrealised gains and losses, which are not income or spending.
 - Spending and income tools (summary, by_category, monthly_history) only look at everyday accounts,
@@ -56,7 +62,27 @@ Personal finances of one person in France, from their Firefly III instance. Amou
   For a savings goal prefer a piggy bank (set_piggy_bank): it is shared with Firefly III and the dashboard. set_goal is for other goals (an account balance to reach, a debt to repay).
 - Savings goals are balance targets on an account (a savings account reaching 3000, a family debt
   reaching 0) or Firefly III piggy banks, with an optional deadline. goals shows progress at the pace of the last 3 months;
-  set_goal and remove_goal change the goals file: say what will change and wait for the go-ahead."""
+  set_goal and remove_goal change the goals file: say what will change and wait for the go-ahead.
+- The dashboard (the web app the user looks at, with the tabs Vue d'ensemble, Patrimoine, Budget,
+  Transactions, Placements, Avenir, Voyage, Récurrent, Bilan): dashboard_view returns what any tab
+  shows, with the same figures, so answer about "the page" or "the app" from it; the user's message
+  starts with what they are looking at. dashboard_action does what the app's forms do (piggy banks,
+  categorising or adding a transaction, the trip): say what will change and wait for the go-ahead.
+- The strategy (the dashboard's Avenir page): dashboard_view plan gives the profile (situation, job to
+  come, risk, home and financial-independence goals, market assumptions), a diagnosis with a score,
+  the steps in order (dated projects, emergency reserve, home down payment, financial independence)
+  with targets, dates and chances, the split of this month's savings (and after the job starts), a
+  Monte Carlo projection (p10/p50/p90 by year, nominal and in today's euros), stress tests and the
+  recommended actions. Explain and challenge it from those figures; to change an assumption use
+  dashboard_action form "plan" save (say what will change and wait for the go-ahead). Stay factual:
+  it is decision support, not personalised investment advice.
+- The trip (the dashboard's Voyage page): trip gives everything the page shows: dates, budget, what is
+  paid, what is still expected (forecast), what is left to finance and to save per month on its piggy
+  bank, the envelopes (budget split: 🧳 bookings paid once, 📍 spending on the spot with a daily
+  allowance), the nights and stays (accommodation), and the trip's expenses with their envelope.
+  A transaction counts when it carries the trip's tag (or an envelope's), or is a withdrawal dated
+  within the trip. trip_update changes the trip, its envelopes, its stays, or files an expense in an
+  envelope: say exactly what will change and wait for the go-ahead, then report what the page now shows."""
 
 mcp = MCPServer("firefly", instructions=INSTRUCTIONS)
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -80,7 +106,9 @@ def api(path: str, params: dict | list | None = None, method: str = "GET", body:
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             content = response.read()
-            return json.loads(content) if content else None
+        if method != "GET":
+            dashboard_stale()
+        return json.loads(content) if content else None
     except urllib.error.HTTPError as e:
         # Firefly III explains validation errors in the body; pass them on.
         raise ToolError(f"Firefly III answered {e.code}: {e.read().decode(errors='replace')[:1000]}") from e
@@ -116,12 +144,12 @@ def everyday_account_ids() -> list[str]:
     return [
         a["id"]
         for a in assets()
-        if not a["attributes"]["name"].startswith((DEBT_PREFIX, INVESTMENT_PREFIX))
+        if not a["attributes"]["name"].startswith((DEBT_PREFIX, *INVESTMENT_PREFIXES))
     ]
 
 
 def investment_account_ids() -> list[str]:
-    return [a["id"] for a in assets() if a["attributes"]["name"].startswith(INVESTMENT_PREFIX)]
+    return [a["id"] for a in assets() if a["attributes"]["name"].startswith(INVESTMENT_PREFIXES)]
 
 
 def insight(path: str, start: str, end: str, account_ids: list[str] | None = None) -> list[dict]:
@@ -165,7 +193,7 @@ def net_worth_at(date: str | None = None) -> dict:
         name, balance = attr["name"], money(attr["current_balance"])
         if attr["type"] == "liabilities" or name.startswith(DEBT_PREFIX):
             group = "dettes"
-        elif name.startswith(INVESTMENT_PREFIX):
+        elif name.startswith(INVESTMENT_PREFIXES):
             group = "investissements"
         elif attr["account_role"] == "savingAsset":
             group = "epargne"
@@ -543,6 +571,7 @@ def set_pea_position(symbol: str, quantity: float, label: str | None = None, cos
     with open(temp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(temp, PEA_POSITIONS)
+    dashboard_stale()
     return {"symbol": symbol, "before": before, "after": quantity if quantity or symbol == "especes" else None,
             "positions": pea_positions()}
 
@@ -561,6 +590,7 @@ def write_goals(goals: list[dict]) -> None:
         json.dump(goals, f, ensure_ascii=False, indent=1)
         f.write("\n")
     os.replace(temp, GOALS_FILE)
+    dashboard_stale()
 
 
 def balances_at(date: str | None = None) -> dict[str, float]:
@@ -1032,6 +1062,201 @@ def apply_rule(title: str, start: str, end: str) -> dict:
     """
     api(f"/rules/{rule_id(title)}/trigger", {"start": start, "end": end}, method="POST")
     return {"rule": title, "start": start, "end": end, "status": "applied"}
+
+
+# ---------- the trip (through the dashboard, which keeps it) ----------
+
+def dashboard(path: str, body: dict | None = None):
+    request = urllib.request.Request(
+        f"{DASHBOARD_URL}{path}", method="POST" if body is not None else "GET",
+        data=json.dumps(body).encode() if body is not None else None,
+        # the dashboard only accepts its own host names and, for writes, its own header
+        headers={"Host": "localhost", "Content-Type": "application/json", "X-Requested-With": "dashboard"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            message = json.loads(e.read()).get("error")
+        except ValueError:
+            message = None
+        raise ToolError(message or f"The dashboard answered {e.code}") from e
+    except urllib.error.URLError as e:
+        raise ToolError(f"The dashboard is not reachable ({e.reason})") from e
+
+
+@mcp.tool(annotations=READ_ONLY)
+def trip() -> dict:
+    """The trip of the dashboard's Voyage page, with every figure it shows.
+
+    status: before / during / after; spent (booked before leaving + onsite); still (what the trip
+    should still cost) and forecast (spent + still); funding: to_pay, saved on the piggy bank,
+    missing and per_month until departure; daily_budget (allowance per day on the spot) and, during
+    the trip, today_allowance / today_spent / projected; envelopes (budget, spent, expected, state:
+    settled / stays / budget / over, kind: booking / onsite, tags, categories); lodging (nights
+    covered and paid out of total, gaps = nights not booked yet as [first, last], stays with price,
+    paid, due, payments = transaction ids); rows: the trip's expenses (id, date, description,
+    amount, envelope, booked before leaving, stay); excluded: transactions taken out of the trip.
+    {"configured": false} when no trip is defined.
+    """
+    data = dashboard("/api/trip")
+    if not data.get("configured"):
+        return data
+    data.pop("series", None)  # one line per day, for the chart
+    lodging = data.get("lodging") or {}
+    lodging.pop("nights", None)  # gaps and stays say the same in less
+    keep = ("id", "date", "description", "amount", "category", "envelope", "booked", "stay", "tags")
+    data["rows"] = [{k: r.get(k) for k in keep} for r in data.get("rows", [])]
+    data["excluded"] = [{k: r.get(k) for k in keep} for r in data.get("excluded", [])]
+    return data
+
+
+TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "delete_envelope", "assign",
+                "exclude", "add_expense", "save_stay", "delete_stay", "envelope"}
+
+
+@mcp.tool(annotations=WRITE)
+def trip_update(action: str, fields: dict | None = None) -> dict:
+    """Changes the trip of the dashboard's Voyage page, exactly like its forms. Returns the trip
+    afterwards (as the trip tool does). Say what will change and wait for the go-ahead first.
+
+    action and its fields:
+    - save_trip: name, start, end (YYYY-MM-DD), budget, tag (Firefly III tag; changing it renames
+      the tag in Firefly III), piggy (an existing piggy bank name, or a new one with piggy_account,
+      an asset account, to create it with the budget as target), reset (true: a new trip, the old
+      stays are dropped). Give every field, the current values for those that do not change.
+    - delete_trip: no field. The trip leaves the page; Firefly III keeps everything.
+    - save_envelope: original (current name, "" for a new one), name, budget, kind ("booking" or
+      "onsite"), tags (list), categories (list of Firefly III categories), nights (true for the
+      accommodation envelope). Give every field.
+    - move_envelope: name, step (-1 up, 1 down). Order matters: an expense goes to the first
+      envelope whose tag it carries, else the first listing its category.
+    - delete_envelope: name.
+    - assign: id (transaction id from trip rows), envelope. Sets the envelope's tag (or category)
+      on the transaction in Firefly III.
+    - exclude: id, excluded (true takes it out of the trip, false puts it back).
+    - add_expense: amount, description, date (not in the future), account (an asset account),
+      envelope, category (optional). Recorded in Firefly III with the trip's and envelope's tags.
+    - save_stay: id (only to change an existing stay), place, checkin, checkout (YYYY-MM-DD, the
+      morning of departure), price (total), on_site (paid on arrival), payments (transaction ids of
+      the trip that paid it). Give every field when changing one.
+    - delete_stay: id.
+    - envelope: name, open (true: a booking envelope that still expects purchases; false: settled).
+    """
+    if action not in TRIP_ACTIONS:
+        raise ToolError(f"Unknown action; one of: {', '.join(sorted(TRIP_ACTIONS))}")
+    result = dashboard("/api/trip", {**(fields or {}), "action": action})
+    return {"done": action, **({"result": result} if result else {}), "trip": trip()}
+
+
+# ---------- the dashboard: every tab, as the user sees it ----------
+
+def dashboard_stale() -> None:
+    """After a write, the dashboard drops its cached figures, so the page shows the change at once.
+    Best effort: the dashboard may be down."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{DASHBOARD_URL}/api/data?months=1&refresh=1",
+                                                      headers={"Host": "localhost"}), timeout=60).read()
+    except (urllib.error.URLError, OSError):
+        pass
+
+
+VIEWS = {
+    "overview": "/api/data",          # months: income, spending, earned, saved, net worth by account class
+    "budgets": "/api/budgets",        # month: each budget, spent and left
+    "transactions": "/api/transactions",  # month, or start + end
+    "flow": "/api/flow",              # month: income to spending categories (the flow chart)
+    "alerts": "/api/alerts",          # what the overview warns about
+    "recurring": "/api/bills",        # Récurrent: bills and subscriptions, their cost per month and year
+    "goals": "/api/goals",            # Avenir: piggy banks and goals, pace, free money per account
+    "plan": "/api/plan",              # Avenir: the strategy (profile, diagnosis, steps, monthly split, projection, stress tests, recommendations)
+    "pea": "/api/pea",                # Placements: PEA lines, value, gains, dividends
+    "pea_history": "/api/history",    # symbol, span (1m, 6m, 1y, 5y, max…): one line's price history
+    "reviews": "/api/bilans",         # Bilan: the monthly reviews available
+    "review": "/api/bilan",           # month: one monthly review
+    "taxonomy": "/api/taxonomy",      # names of categories, budgets, accounts, piggy banks
+    "search": "/api/search",          # query: transactions whose description contains it
+}
+
+
+@mcp.tool(annotations=READ_ONLY)
+def dashboard_view(view: str, month: str | None = None, months: int | None = None, start: str | None = None,
+                   end: str | None = None, query: str | None = None, symbol: str | None = None,
+                   span: str | None = None) -> dict | list:
+    """What a tab of the dashboard shows, with its own figures. view is one of: overview (months, 1
+    to 24, default 12), budgets (month YYYY-MM), transactions (month, or start and end YYYY-MM-DD),
+    flow (month), alerts, recurring, goals, plan (the Avenir strategy), pea, pea_history (symbol, span),
+    reviews, review (month), taxonomy, search (query), trip (same as the trip tool). Month defaults to the current one.
+    """
+    if view == "trip":
+        return trip()
+    if view not in VIEWS:
+        raise ToolError(f"Unknown view; one of: trip, {', '.join(VIEWS)}")
+    params = {}
+    if view == "overview":
+        params["months"] = max(1, min(int(months or 12), 24))
+    elif view == "transactions" and (start or end):
+        params.update(start=start or end, end=end or start)
+    elif view in ("budgets", "transactions", "flow", "review"):
+        params["month"] = month or dt.date.today().strftime("%Y-%m")
+    elif view == "pea_history":
+        params.update(symbol=symbol or "", span=span or "1y")
+    elif view == "search":
+        params["q"] = query or ""
+    return dashboard(VIEWS[view] + ("?" + urllib.parse.urlencode(params) if params else ""))
+
+
+FORMS = {
+    "piggy": ("/api/piggy", {"create": "name, target, account, date (optional deadline)",
+                             "update": "name, and target, date or new_name",
+                             "move": "name, amount (positive puts in, negative takes out)",
+                             "delete": "name"}),
+    "transaction": ("/api/transaction", {"categorize": "id, group, category, budget, rule (text to file the next ones the same way), past (also the past ones)",
+                                         "create": "kind (expense or income), amount, description, date, account, category, budget",
+                                         "suggest": "id, category (only for a transaction without one)",
+                                         "update": "id, and any of description, amount, date, category, budget, notes",
+                                         "delete": "id (definitive)"}),
+    "budget": ("/api/budget", {"save": "name, original (current name; absent creates one), default (limit Firefly sets each month, 0 for none), month (YYYY-MM) + limit (that month only, empty removes it)",
+                               "archive": "name"}),
+    "bill": ("/api/bill", {"save": "id (absent creates one), name, min, max, frequency (weekly, monthly, quarterly, half-year, yearly), date (one due date)",
+                           "delete": "id (from dashboard_view recurring)"}),
+    "value": ("/api/value", {"save": "name (a life insurance account), value (what it is worth today)"}),
+    "trip": ("/api/trip", {}),
+    "plan": ("/api/plan", {"save": "profile: {birth_year, situation (stage, cdi, cdd, independant), risk (prudent, equilibre, dynamique), job_start (YYYY-MM), job_net, spend_after, monthly, emergency_months, home_enabled, home_price, home_year, home_down_pct, fi_enabled, fi_spending, fi_rate, rate_livret, rate_pea, volatility, inflation, horizon}: only the fields to change"}),
+}
+
+
+@mcp.tool(annotations=WRITE)
+def dashboard_action(form: str, action: str, fields: dict | None = None) -> dict:
+    """Does what one of the dashboard's forms does, with the same checks. Say exactly what will
+    change and wait for the go-ahead first.
+
+    form "piggy" (Projets tab): create (name, target, account, date), update (name, target, date,
+    new_name), move (name, amount: positive puts in, negative takes out), delete (name).
+    form "transaction": categorize (id, group: from dashboard_view transactions, category, budget,
+    rule: a piece of the description to file the next ones the same way, past: true to also file the
+    past uncategorised ones), create (kind: expense or income, amount, description, date, account,
+    category, budget), suggest (id, category: for a transaction without one), update (id, and any of
+    description, amount, date, category, budget, notes), delete (id; definitive, confirm twice).
+    form "budget" (Budget tab): save (name; original: its current name, absent creates one; default:
+    the limit Firefly III sets every month, 0 for none; month YYYY-MM + limit: that month only, empty
+    removes it), archive (name).
+    form "bill" (Budget tab, Abonnements): save (id from dashboard_view recurring, absent creates one; name, min,
+    max, frequency weekly/monthly/quarterly/half-year/yearly, date: one due date), delete (id).
+    form "value" (Patrimoine tab): save (name of a life insurance account, value: its worth today).
+    form "trip": the actions of trip_update.
+    form "plan" (Projets tab): save (profile: the fields to change, e.g. {"job_net": 2300,
+    "home_year": 2033}); the strategy is computed again from it.
+    Returns what the form returns.
+    """
+    if form not in FORMS:
+        raise ToolError(f"Unknown form; one of: {', '.join(FORMS)}")
+    if form == "trip":
+        return trip_update(action, fields)
+    path, actions = FORMS[form]
+    if action not in actions:
+        raise ToolError(f"Unknown action for {form}; one of: " + "; ".join(f"{a} ({f})" for a, f in actions.items()))
+    return {"done": action, "result": dashboard(path, {**(fields or {}), "action": action})}
 
 
 if __name__ == "__main__":

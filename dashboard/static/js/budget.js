@@ -5,6 +5,7 @@ import { $, css, el, fail, mk, pill, skel } from './dom.js';
 import { avg, clean, eur, eur2, mlabel, sign } from './format.js';
 import { all, charts, gotoBudget, gotoCategory, gotoTransactions, isCurrent, memo, page, sel, setMonth, shown } from './state.js';
 import { cumulativeSpend, yoyRows } from './logic.js';
+import { openBudget } from './manage.js';
 
 function renderFlow(){
  const rows=shown(),labels=rows.map(r=>mlabel(r.month));
@@ -72,18 +73,18 @@ function renderYoy(r){
 }
 
 async function renderBudgets(month){
+ $('budAdd').onclick=()=>openBudget(null,month);
  const box=$('budgets');
  let data=memo.bud[month];
  if(!data)box.replaceChildren(...skel(2));
  try{if(!data)data=memo.bud[month]=await json('/api/budgets?month='+month)}catch(e){fail(box,'Budgets indisponibles',()=>renderBudgets(month));return}
  if(month!==all.months[sel].month)return;
- data=data.filter(b=>b.limit!==null||b.spent>0);
  box.replaceChildren(...(data.length?data.map(b=>{
   const pct=b.limit?b.spent/b.limit*100:0,col=!b.limit?css('--c7'):pct>100?css('--down'):pct>80?css('--c5'):css('--up');
   const track=el('div',{className:'track'},[el('span')]);track.firstChild.style.cssText=`width:${Math.min(pct,100)}%;background:${col}`;
   const left=b.limit?b.limit-b.spent:null;
   const card=el('div',{className:'bud click',title:'Voir les transactions',tabIndex:0,onclick:()=>gotoBudget(b.name),onkeydown:e=>{if(e.key==='Enter')gotoBudget(b.name)}},[
-   el('div',{className:'row'},[el('b',{textContent:b.name}),el('span',{textContent:b.limit?`${eur(b.spent)} sur ${eur(b.limit)}`:eur(b.spent)})]),
+   el('div',{className:'row'},[el('b',{},[b.name,el('button',{className:'edit-pen',type:'button',title:'Modifier le budget','aria-label':'Modifier le budget '+b.name,textContent:'✎',onclick:e=>{e.stopPropagation();openBudget(b,month)}})]),el('span',{textContent:b.limit?`${eur(b.spent)} sur ${eur(b.limit)}`:eur(b.spent)+(b.limit===null?' · sans plafond':'')})]),
    ...(b.limit?[track,el('div',{className:'left'+(left<0?' down':''),textContent:left>=0?`Reste ${eur(left)} · ${Math.round(pct)} % utilisé`:`Dépassé de ${eur(-left)}`})]:[])]);
   return card;
  }):[el('div',{className:'empty',textContent:'Aucun budget ce mois-ci'})]));
@@ -161,9 +162,9 @@ async function renderPace(month){
  const pm=prevMonth?mlabel(prevMonth,true):'';
  $('paceCur').textContent=mlabel(month,true);$('pacePrev').textContent=prevMonth?pm:'';$('pacePrev').parentElement.hidden=!prevMonth;
  const total=now[now.length-1]||0,same=prevMonth?before[Math.min(now.length,before.length)-1]||0:null;
- $('paceNote').textContent=same===null?`${eur(total)} dépensés ce mois-ci.`
-  :day?`Au ${day}, tu as dépensé ${eur(total)}, contre ${eur(same)} à la même date en ${pm} (${sign(total-same)}).`
-  :`${eur(total)} dépensés, contre ${eur(same)} en ${pm} (${sign(total-same)}).`;
+ $('paceNote').textContent=same===null?`${eur(total)} ce mois-ci`
+  :day?`Au ${day} : ${eur(total)}, contre ${eur(same)} à la même date en ${pm} (${sign(total-same)})`
+  :`${eur(total)}, contre ${eur(same)} en ${pm} (${sign(total-same)})`;
  mk('cPace',{type:'line',data:{labels:Array.from({length:len},(_,k)=>k+1),datasets:[
   {label:mlabel(month,true),data:now,borderColor:css('--accent'),backgroundColor:css('--accent2'),fill:true,tension:.15,borderWidth:2.5,pointRadius:0,pointHoverRadius:5},
   ...(prevMonth?[{label:pm,data:before,borderColor:css('--c7'),borderDash:[5,4],tension:.15,borderWidth:2,pointRadius:0,pointHoverRadius:4}]:[])]},

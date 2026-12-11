@@ -18,6 +18,9 @@ FIREFLY_TOKEN = os.environ["FIREFLY_TOKEN"]
 DEBT_PREFIX = "Dette"
 
 INVESTMENT_PREFIX = "PEA"
+# Life insurance: an investment too, but its value is typed in the page (manage.save_value).
+LIFE_PREFIX = "Assurance vie"
+INVESTMENT_PREFIXES = (INVESTMENT_PREFIX, LIFE_PREFIX)
 
 UNCATEGORISED = "(sans catégorie)"
 
@@ -83,4 +86,4 @@ def months_back(count: int) -> list[tuple[int, int]]:
 
 def everyday_ids() -> set[str]:
     return {a["id"] for a in api_all("/accounts", {"type": "asset"})
-            if not a["attributes"]["name"].startswith((DEBT_PREFIX, INVESTMENT_PREFIX))}
+            if not a["attributes"]["name"].startswith((DEBT_PREFIX, *INVESTMENT_PREFIXES))}

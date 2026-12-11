@@ -1,7 +1,7 @@
 /* Monthly review page: the review written by bilan/bilan.sh (figures + Claude's comments). */
 import { json } from './api.js';
 import { CATS } from './consts.js';
-import { $, css, el, fail, mk, skel } from './dom.js';
+import { $, css, el, fail, mk, skel, glyph } from './dom.js';
 import { eur, eur2, mlabel } from './format.js';
 import { NONE, all, gotoTransactions, hooks, memo, page, setSel } from './state.js';
 import { toast } from './edit.js';
@@ -18,7 +18,7 @@ function openMonth(month, filters) {
 
 const card = (title, kids, note) => el('section', { className: 'card mb' }, [el('h3', { textContent: title }), ...(note ? [el('p', { className: 'note', textContent: note })] : []), ...kids]);
 
-const bullets = (items, emoji) => el('div', { className: 'list insights' }, items.map(t => el('div', { className: 'item' }, [el('div', { className: 'bubble', textContent: emoji }), el('span', { className: 'name', textContent: t, style: 'white-space:normal' })])));
+const bullets = (items, emoji) => el('div', { className: 'list insights' }, items.map(t => el('div', { className: 'item' }, [el('div', { className: 'bubble', innerHTML: glyph(emoji) }), el('span', { className: 'name', textContent: t, style: 'white-space:normal' })])));
 
 function tile(tag, color, value, pillText, good) {
   const dot = el('span', { className: 'dot' }); dot.style.background = color;
@@ -97,14 +97,14 @@ function toFile(f, c) {
     toast(`${done} transaction${done > 1 ? 's' : ''} classée${done > 1 ? 's' : ''}`); hooks.reload();
   };
   return card('À classer', [el('div', { className: 'list' }, rows), ...(all ? [el('div', { className: 'edit-row' }, [all])] : [])],
-    'Ce qui n\'a pas encore de catégorie. « Classer » applique la suggestion de Claude, sans toucher au reste.');
+    'Transactions sans catégorie. « Classer » applique la catégorie proposée.');
 }
 
 function view(d) {
   const f = d.facts, c = d.comments, rate = f.earned > 0 ? Math.round(f.saved / f.earned * 100) : null;
   const out = [el('div', { className: 'tiles' }, [tile('Revenus', css('--up'), eur(f.earned)), tile('Dépenses', css('--c2'), eur(f.spent)),
     tile('Épargne', css('--accent'), eur(f.saved), rate === null ? '' : `${rate} % des revenus`, f.saved >= 0)])];
-  if (c.highlights?.length) out.push(card('Points marquants', [bullets(c.highlights, '✨')]));
+  if (c.highlights?.length) out.push(card('Faits marquants', [bullets(c.highlights, '✨')]));
   out.push(categories(f, c));
   const b = budgets(f); if (b) out.push(b);
   if (c.watch?.length) out.push(card('À surveiller', [bullets(c.watch, '⚠️')]));
@@ -112,7 +112,7 @@ function view(d) {
     [el('span', { className: 'name' }, [t.description.length > 44 ? t.description.slice(0, 43) + '…' : t.description, el('small', { textContent: `${dm(t.date)}${t.category ? ' · ' + t.category : ''}` })]), el('span', { className: 'amt', textContent: eur2(t.amount) })])))]));
   if (f.uncategorised?.length) out.push(toFile(f, c));
   const nw = netWorth(f); if (nw) out.push(nw);
-  if (c.advice?.length) out.push(card('Conseils', c.advice.map(a => el('div', { className: 'advice' }, [el('b', { textContent: a.title }), el('p', { textContent: a.text })]))));
+  if (c.advice?.length) out.push(card('Actions', c.advice.map(a => el('div', { className: 'advice' }, [el('b', { textContent: a.title }), el('p', { textContent: a.text })]))));
   if (f.upcoming_bills?.length) out.push(card('À venir', [el('div', { className: 'list' }, f.upcoming_bills.slice(0, 6).map(u => el('div', { className: 'item' }, [el('span', { className: 'name', textContent: u.name }), el('span', { className: 'when', textContent: dm(u.date) }), el('span', { className: 'amt', textContent: eur2(u.amount) })])))], 'Prélèvements des prochaines semaines.'));
   return out;
 }

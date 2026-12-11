@@ -3,13 +3,16 @@
 Firefly III is never contacted: `api`, `api_all` and `api_write` are replaced by fakes, and the HTTP
 tests run the real Handler on a local port.
 """
+import base64
 import contextlib
 import datetime
 import gzip
+import hashlib
 import http.client
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -24,9 +27,16 @@ os.environ.setdefault("FIREFLY_TOKEN", "test-token")
 os.environ["DASHBOARD_ALLOWED_HOSTS"] = "cairn.test"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import app  # noqa: E402
-import figures, firefly, goals, invest, reviews, transactions, trip, ttlcache  # noqa: E402
+import figures, firefly, goals, invest, manage, plan, reviews, transactions, trip, ttlcache  # noqa: E402
 
 TODAY = datetime.date(2026, 11, 17)
+
+
+class _SerialPool:
+    def __init__(self, **_): pass
+    def __enter__(self): return self
+    def __exit__(self, *_): pass
+    def map(self, f, xs): return list(map(f, xs))
 
 
 class FakeDate(datetime.date):
@@ -42,7 +52,7 @@ FAKE_DT = types.SimpleNamespace(date=FakeDate, datetime=datetime.datetime, timed
 def fake_dt():
     """Every module reads the date through its own `dt`: today is TODAY in all of them."""
     with contextlib.ExitStack() as stack:
-        for module in (app, figures, firefly, goals, invest, reviews, transactions, trip, ttlcache):
+        for module in (app, figures, firefly, goals, invest, plan, reviews, transactions, trip, ttlcache):
             if hasattr(module, "dt"):
                 stack.enter_context(mock.patch.object(module, "dt", FAKE_DT))
         yield
@@ -241,6 +251,17 @@ class CacheTests(unittest.TestCase):
             cache.get("k", lambda: (_ for _ in ()).throw(ValueError("x")))
         self.assertEqual(cache.get("k", lambda: "now"), "now")
 
+    def test_least_recently_used_keys_are_forgotten_past_the_cap(self):
+        cache = ttlcache.Cache(60, max_keys=3)
+        for k in "abc":
+            cache.get(k, lambda k=k: k)
+        cache.get("a", lambda: "remade")                                # a is used again: b is now the oldest
+        cache.get("d", lambda: "d")
+        self.assertEqual(len(cache), 3)
+        self.assertEqual(cache.get("a", lambda: "remade"), "a", "a was kept")
+        self.assertEqual(cache.get("b", lambda: "new b"), "new b", "b was forgotten")
+        self.assertLessEqual(len(cache._locks), 4)
+
     def test_expire_all_keeps_a_fallback_and_drop_removes(self):
         cache, calls = ttlcache.Cache(60), []
         cache.get("a", lambda: calls.append(1) or "one")
@@ -252,6 +273,181 @@ class CacheTests(unittest.TestCase):
         cache.drop("a")
         with self.assertRaises(RuntimeError):
             cache.get("a", boom)
+
+
+    def test_aged_value_is_served_at_once_and_rebuilt_in_the_background(self):
+        cache, release, calls = ttlcache.Cache(60, stale=3600), threading.Event(), []
+        cache.get("k", lambda: "old")
+        cache._items["k"] = (time.time() - 120, "old")                # aged past the TTL
+        def slow():
+            calls.append(1); release.wait(3); return "new"
+        start = time.time()
+        self.assertEqual(cache.get("k", slow), "old")
+        self.assertEqual(cache.get("k", slow), "old")                 # one rebuild at a time
+        self.assertLess(time.time() - start, 1)
+        release.set()
+        for _ in range(50):
+            if cache.get("k", slow) == "new": break
+            time.sleep(0.02)
+        self.assertEqual(cache.get("k", slow), "new")
+        self.assertEqual(len(calls), 1)
+
+    def test_expired_on_purpose_or_too_old_is_rebuilt_before_answering(self):
+        cache = ttlcache.Cache(60, stale=3600)
+        cache.get("k", lambda: "old")
+        cache.expire_all()
+        self.assertEqual(cache.get("k", lambda: "fresh"), "fresh")
+        cache._items["k"] = (time.time() - 60 - 3601, "fresh")
+        self.assertEqual(cache.get("k", lambda: "newer"), "newer")
+
+    def test_background_rebuild_started_before_a_write_is_discarded(self):
+        cache, release = ttlcache.Cache(60, stale=3600), threading.Event()
+        cache.get("k", lambda: "old")
+        cache._items["k"] = (time.time() - 120, "old")
+        cache.get("k", lambda: release.wait(3) and "before write")
+        cache.expire_all()
+        release.set()
+        time.sleep(0.2)
+        self.assertEqual(cache.get("k", lambda: "after write"), "after write")
+
+
+    def test_warm_up_fills_the_data_and_the_trip(self):
+        with mock.patch.object(ttlcache, "cache", ttlcache.Cache(300)), \
+             mock.patch.object(figures, "build", return_value={"d": 1}) as build, \
+             mock.patch.object(trip, "trip_data", return_value={"t": 1}) as trip_data:
+            app.warm_up()
+            self.assertEqual(ttlcache.cache.get("trip", lambda: "rebuilt"), {"t": 1})
+        build.assert_called_once_with(24)
+        trip_data.assert_called_once()
+
+
+def plan_months(earned, spent, accounts=None):
+    """24 months of /api/data rows (the last one is the current, incomplete month)."""
+    accounts = accounts or [{"name": "Compte courant", "group": "courant", "balance": 300},
+                            {"name": "Livret A", "group": "epargne", "balance": 3000},
+                            {"name": "Livret Jeune", "group": "epargne", "balance": 1600},
+                            {"name": "PEA - Bourse", "group": "investissements", "balance": 500}]
+    nw = {"courant": 300, "epargne": 4600, "investissements": 500, "dettes": 0, "total": 5400, "accounts": accounts}
+    rows = []
+    for i in range(24):
+        y, m = divmod(2024 * 12 + 11 + i, 12)
+        rows.append({"month": f"{y}-{m + 1:02d}", "earned": earned[i % len(earned)], "spent": spent[i % len(spent)],
+                     "expenses": {}, "net_worth": nw})
+    return rows
+
+
+def plan_params(**over):
+    st = plan.stats(plan_months([1500], [1000]))
+    profile = {**plan.DEFAULTS, "horizon": 10, **over}
+    env = plan.accounts(plan_months([1500], [1000])[-1]["net_worth"])
+    return plan.build_params(profile, st, env, [], {"courant": 300, "dettes": 0}, datetime.date(2026, 12, 3))
+
+
+class PlanTests(unittest.TestCase):
+    def test_stats_use_the_last_twelve_complete_months(self):
+        st = plan.stats(plan_months([1000, 2000], [900, 1500]))
+        self.assertEqual(st["months"], 12)
+        self.assertEqual(st["income_median"], 1500)
+        self.assertEqual(st["negative_months"], 0)
+        self.assertAlmostEqual(st["savings_rate"], 600 / 3000, 3)
+        self.assertAlmostEqual(st["income_cv"], 0.33, 2)
+
+    def test_accounts_are_sorted_into_envelopes(self):
+        env = plan.accounts(plan_months([1], [1])[-1]["net_worth"])
+        self.assertEqual((env["livret_a"], env["livret_jeune"], env["pea"]), (3000, 1600, 500))
+
+    def test_reserve_months_depend_on_the_situation_and_income(self):
+        st = {"income_cv": 0.1}
+        self.assertEqual(plan.reserve_months({**plan.DEFAULTS, "situation": "cdi"}, st), 3)
+        self.assertEqual(plan.reserve_months({**plan.DEFAULTS, "situation": "stage"}, {"income_cv": 0.5}), 5)
+        self.assertEqual(plan.reserve_months({**plan.DEFAULTS, "emergency_months": 2}, st), 2)
+
+    def test_split_feeds_dated_projects_then_reserve_then_home_then_long_term(self):
+        p = plan_params(home_price=200000, home_year=2033)
+        p["projects"] = [{"name": "Japon", "target": 1000, "balance": 0, "month": 4}]
+        s = plan.start_state(p)
+        s["reserve"] = 0
+        f = plan.allocate(p, s, 1, 500)
+        self.assertEqual(f["projects"]["Japon"], 250)                      # 1000 over 4 months
+        self.assertEqual(f["reserve"], 250)                                # the reserve is under one month: all the rest
+        self.assertEqual((f["home"], f["long_term"]), (0, 0))
+        s["reserve"] = 10 ** 6                                             # reserve full: home, then the long term
+        f = plan.allocate(p, s, 1, 5000)
+        self.assertGreater(f["home"], 0)
+        self.assertGreater(f["long_term"], 0)
+        self.assertAlmostEqual(sum(f["projects"].values()) + f["reserve"] + f["home"] + f["long_term"], 5000)
+
+    def test_dynamic_profile_starts_the_pea_while_the_reserve_fills(self):
+        p = plan_params(risk="dynamique")
+        s = plan.start_state(p)
+        s["reserve"] = 1500                                                # more than a month, less than the target
+        f = plan.allocate(p, s, 1, 100)
+        self.assertAlmostEqual(f["reserve"], 70)
+        self.assertAlmostEqual(f["long_term"], 30)
+        f = plan.allocate(plan_params(risk="prudent"), s, 1, 100)
+        self.assertEqual(f["long_term"], 0)
+
+    def test_home_money_moves_out_of_equities_as_the_date_nears(self):
+        p = plan_params(home_price=200000, home_year=2036)
+        self.assertEqual(plan.home_equity_share(p, 1), 1.0)
+        self.assertEqual(plan.home_equity_share(p, p["home"]["month"] - 12), 0.0)
+
+    def test_simulation_is_reproducible_and_bands_are_ordered(self):
+        p = plan_params()
+        a, b = plan.monte_carlo(p, runs=40), plan.monte_carlo(p, runs=40)
+        self.assertEqual(a, b)
+        for y in a["band"]:
+            self.assertLessEqual(y["p10"], y["p50"])
+            self.assertLessEqual(y["p50"], y["p90"])
+        self.assertEqual(len(a["band"]), 11)
+
+    def test_more_savings_never_lowers_the_median_path(self):
+        p = plan_params()
+        low, high = plan.simulate(p), plan.simulate({**p, "cap_now": p["cap_now"] + 100})
+        self.assertGreater(high["nw"][-1], low["nw"][-1])
+
+    def test_a_job_raises_savings_from_its_start(self):
+        p = plan_params(job_start="2027-06", job_net=2500, spend_after=1500)
+        self.assertEqual(p["job_at"], 6)
+        self.assertEqual(plan.capacity(p, 5), p["cap_now"] * (1.02) ** (4 / 12))
+        self.assertAlmostEqual(plan.capacity(p, 6), 1000 * 1.02 ** (5 / 12))
+
+    def test_profile_is_checked_and_saved(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(plan, "DATA_FILE", os.path.join(d, "avenir.json")):
+            with self.assertRaises(ValueError):
+                plan.save_profile({"profile": {"risk": "yolo"}})
+            with self.assertRaises(ValueError):
+                plan.save_profile({"profile": {"job_start": "juin"}})
+            with self.assertRaises(ValueError):
+                plan.save_profile({"profile": {"home_price": "nan"}})
+            plan.save_profile({"profile": {"birth_year": "2003", "home_price": "250000", "home_year": "2032", "monthly": ""}})
+            p = plan.read_profile()
+            self.assertEqual((p["birth_year"], p["home_price"], p["monthly"], p["risk"]), (2003, 250000, None, "dynamique"))
+
+    def test_plan_data_end_to_end(self):
+        months = plan_months([1800, 900, 2100], [1100, 1300, 1000])
+        piggies = {"goals": [{"name": "Japon", "kind": "piggy", "deadline": "2027-02-01", "status": "late", "target": 3000, "balance": 1000},
+                             {"name": "Matelas", "kind": "piggy", "deadline": None, "status": "on_track", "target": 3000, "balance": 900}], "accounts": []}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(plan, "DATA_FILE", os.path.join(d, "avenir.json")), \
+             mock.patch.object(ttlcache, "cache", ttlcache.Cache(300)), \
+             mock.patch.object(figures, "build", return_value={"months": months}), \
+             mock.patch.object(goals, "goals_data", return_value=piggies), \
+             mock.patch.object(invest, "pea_data", return_value={"contributions": {"2026-09": 10}, "positions": []}), \
+             mock.patch.object(plan, "RUNS", 30):
+            plan.save_profile({"profile": {"birth_year": 2003, "home_price": 200000, "home_year": 2033, "job_start": "2027-03", "job_net": 2200}})
+            d = plan.plan_data(datetime.date(2026, 12, 3))
+        self.assertEqual([s["key"] for s in d["steps"]], ["project", "reserve", "home", "fi"])
+        self.assertEqual(d["steps"][0]["date"], "2027-02")
+        self.assertGreater(d["split_now"]["projects"]["Japon"], 0)
+        self.assertIsNotNone(d["split_after"])
+        self.assertTrue(0 <= d["diagnosis"]["score"] <= 100)
+        keys = [r["key"] for r in d["recommendations"]]
+        self.assertIn("pea5", keys)
+        self.assertIn("lj", keys)
+        self.assertEqual(d["recommendations"][0]["level"], "now")
+        self.assertEqual([t["key"] for t in d["stress"]], ["base", "crash", "late_job", "spend", "plus100"])
+        json.dumps(d)  # the page and the assistant get it as JSON
+
 
 
 class FigureTests(unittest.TestCase):
@@ -273,16 +469,47 @@ class FigureTests(unittest.TestCase):
             got = figures.by_category("expense", "2026-10-01", "2026-10-31", ["1"])
         self.assertEqual(got, {"Courses": 120.5, firefly.UNCATEGORISED: 30.0})
 
+    def test_build_gives_the_net_worth_before_the_first_month(self):
+        totals = iter([100, 150, 175])  # end of the extra month, then of each shown month
+        nw = lambda date: {"courant": 0, "epargne": 0, "investissements": 0, "dettes": 0, "total": next(totals), "accounts": []}
+        with mock.patch.object(firefly, "api_all", lambda *a, **k: []), \
+             mock.patch.object(figures, "net_worth_at", nw), \
+             mock.patch.object(figures, "concurrent", types.SimpleNamespace(futures=types.SimpleNamespace(ThreadPoolExecutor=_SerialPool))):
+            out = figures.build(2)
+        self.assertEqual(out["start"]["total"], 100)
+        self.assertEqual([m["change"] for m in out["months"]], [50, 25])
+
+    def test_overbooked_lists_accounts_whose_piggy_banks_exceed_the_balance(self):
+        piggy = lambda acc, amount, active=True: {"attributes": {"active": active, "accounts": [{"name": acc, "current_amount": str(amount)}]}}
+        account = lambda name, balance: {"attributes": {"name": name, "current_balance": str(balance)}}
+        data = {"/piggy-banks": [piggy("Livret A", 900), piggy("Livret A", 1481), piggy("Courant", 50), piggy("Livret A", 999, False)],
+                "/accounts": [account("Livret A", 1621), account("Courant", 166), account("Autre", 5)]}
+        with mock.patch.object(firefly, "api_all", lambda path, params=None: data[path]):
+            self.assertEqual(goals.overbooked(), [{"account": "Livret A", "missing": 760.0}])
+        with mock.patch.object(firefly, "api_all", lambda path, params=None: [] if path == "/piggy-banks" else 1 / 0):
+            self.assertEqual(goals.overbooked(), [], "no piggy bank, no account call")
+
+    def test_month_budgets_keeps_the_order_and_skips_inactive_ones(self):
+        budgets = [{"id": str(i), "attributes": {"name": n, "active": n != "Ancien"}} for i, n in enumerate(["Vie", "Ancien", "Loisirs"])]
+        def api(path, params=None):
+            if path.endswith("/limits"):
+                return {"data": [{"attributes": {"amount": "300"}}] if path == "/budgets/0/limits" else []}
+            return {"data": {"attributes": {"spent": [{"sum": "-120.5"}]}}}
+        with mock.patch.object(firefly, "api_all", router({"/budgets": budgets})), mock.patch.object(firefly, "api", api):
+            out = figures.month_budgets("2026-11")
+        self.assertEqual(out, [{"name": "Vie", "limit": 300.0, "spent": 120.5, "default": None}, {"name": "Loisirs", "limit": None, "spent": 120.5, "default": None}])
+
     def test_bills_data(self):
-        bills = [{"attributes": {"name": "Claude", "active": True, "amount_min": "20", "amount_max": "25", "repeat_freq": "monthly",
+        bills = [{"id": "3", "attributes": {"name": "Claude", "date": "2026-01-21T00:00:00+01:00", "active": True, "amount_min": "20", "amount_max": "25", "repeat_freq": "monthly",
                                  "pay_dates": ["2026-11-21T00:00:00+01:00", "2026-12-21T00:00:00+01:00", "2025-01-01T00:00:00+01:00"]}},
-                 {"attributes": {"name": "Old", "active": False, "amount_min": "1", "amount_max": "1", "repeat_freq": "monthly", "pay_dates": []}}]
+                 {"id": "4", "attributes": {"name": "Old", "date": "2026-01-01T00:00:00+01:00", "active": False, "amount_min": "1", "amount_max": "1", "repeat_freq": "monthly", "pay_dates": []}}]
         piggies = [{"attributes": {"name": "Voyage", "active": True, "current_amount": "10", "target_amount": "100", "target_date": "2027-01-31T00:00:00+01:00"}},
                    {"attributes": {"name": "Off", "active": False, "current_amount": "0", "target_amount": "1", "target_date": None}}]
         with fake_dt(), mock.patch.object(firefly, "api_all", router({"/bills": bills, "/piggy-banks": piggies})):
             got = figures.bills_data()
         self.assertEqual([b["name"] for b in got["bills"]], ["Claude"])
         self.assertEqual(got["bills"][0]["amount"], 22.5)
+        self.assertEqual((got["bills"][0]["id"], got["bills"][0]["date"]), ("3", "2026-01-21"))
         self.assertEqual([(u["date"], u["amount"]) for u in got["upcoming"]], [("2026-11-21", 22.5), ("2026-12-21", 22.5)])
         self.assertEqual(got["piggies"], [{"name": "Voyage", "current": 10.0, "target": 100.0, "date": "2027-01-31"}])
 
@@ -404,7 +631,7 @@ class GoalsTests(unittest.TestCase):
 
 
 class TripTests(unittest.TestCase):
-    CFG = {"name": "Japon", "start": datetime.date(2027, 1, 29), "end": datetime.date(2027, 2, 19), "budget": 2200.0, "tag": "japon", "piggy": ""}
+    CFG = {"name": "Japon", "start": datetime.date(2027, 1, 29), "end": datetime.date(2027, 2, 19), "budget": 2200.0, "tag": "japon", "piggy": "", "envelopes": []}
 
     def row(self, id, date, amount, type="withdrawal", bill=None, category="Voyage"):
         return {"id": id, "date": date, "type": type, "amount": amount, "bill": bill, "category": category, "description": f"t{id}"}
@@ -435,10 +662,272 @@ class TripTests(unittest.TestCase):
         after = trip.figures(self.CFG, rows, datetime.date(2027, 3, 1))
         self.assertEqual((after["status"], after["day"], after["spent"]), ("after", 22, 1200.0))
 
+    def test_envelopes_sort_expenses_by_tag_then_category(self):
+        cfg = {**self.CFG, "envelopes": [{"name": "Hôtels", "budget": 800.0, "tags": ["h"], "categories": []},
+                                         {"name": "Repas", "budget": 500.0, "tags": [], "categories": ["Resto"]}]}
+        hotel = {**self.row(1, "2026-12-01", 300), "tags": ["japon", "h"]}
+        meal = self.row(2, "2027-02-01", 40, category="Resto")
+        odd = self.row(3, "2027-02-02", 25, category="Cadeau")
+        data = trip.figures(cfg, trip.count_rows(cfg, [meal, odd], [hotel]), datetime.date(2027, 2, 3))
+        by = {e["name"]: e for e in data["envelopes"]}
+        self.assertEqual((by["Hôtels"]["spent"], by["Hôtels"]["left"]), (300.0, 500.0))
+        self.assertEqual((by["Repas"]["spent"], by[trip.UNSORTED]["spent"]), (40.0, 25.0))
+        self.assertEqual(by["Repas"]["per_day"], round(500 / 22, 2))
+        self.assertEqual(data["unplanned"], 900.0)
+
+    def test_envelopes_split_bookings_and_project_during_the_trip(self):
+        cfg = {**self.CFG, "envelopes": [{"name": "Repas", "budget": 220.0, "tags": ["r"], "categories": ["Resto"]}]}
+        dinner = {**self.row(1, "2026-12-01", 40, category="Resto"), "tags": ["japon"]}
+        meals = [self.row(2, "2027-01-30", 50, category="Resto"), self.row(3, "2027-01-31", 50, category="Resto")]
+        data = trip.figures(cfg, trip.count_rows(cfg, meals, [dinner]), datetime.date(2027, 1, 31))
+        e = data["envelopes"][0]
+        self.assertEqual((e["booked"], e["onsite"], e["per_day"]), (40.0, 100.0, round(180 / 22, 2)))
+        self.assertEqual(e["projected"], round(40 + 100 / 3 * 22, 2))
+        self.assertEqual([s["projected"] for s in data["series"][:4]], [None, None, 100.0, round(100 + 100 / 3, 2)])
+        self.assertEqual(trip.figures(cfg, [], datetime.date(2027, 1, 1))["envelopes"][0].get("projected"), None)
+
+    def test_funding_counts_what_is_already_paid(self):
+        # 800 of flights paid from the current account, 600 in the piggy bank: 800 left to find, not 1600
+        out = {"budget": 2200.0, "spent": 800.0}
+        piggy = {"name": "p", "saved": 600.0, "target": 2200.0}
+        f = trip.funding(out, piggy, self.CFG, datetime.date(2026, 11, 22))
+        self.assertEqual((f["to_pay"], f["missing"], f["months"], f["per_month"]), (1400.0, 800.0, 2, 400.0))
+        self.assertEqual(trip.funding(out, {**piggy, "saved": 1500.0}, self.CFG, datetime.date(2026, 11, 22))["per_month"], None)
+        self.assertIsNone(trip.funding(out, piggy, self.CFG, datetime.date(2027, 2, 1))["per_month"], "not once the trip has started")
+        self.assertIsNone(trip.funding(out, None, self.CFG, datetime.date(2026, 11, 22))["missing"], "no piggy bank, nothing to compare")
+
+    def test_with_envelopes_the_daily_allowance_leaves_bookings_out(self):
+        cfg = {**self.CFG, "budget": 2000.0, "envelopes": [
+            {"name": "Vols", "budget": 800.0, "tags": ["v"], "categories": []},
+            {"name": "Hôtels", "budget": 500.0, "tags": ["h"], "categories": []},
+            {"name": "Repas", "budget": 440.0, "tags": [], "categories": ["Resto"]}]}   # 260 in no envelope
+        flight = {**self.row(1, "2026-12-01", 750), "tags": ["v"]}
+        hotel_on_site = {**self.row(2, "2027-01-29", 120), "tags": ["h"]}
+        meal = self.row(3, "2027-01-29", 30, category="Resto")
+        before = trip.figures(cfg, trip.count_rows(cfg, [], [flight]), datetime.date(2027, 1, 1))
+        self.assertEqual(before["to_book"], 500.0, "the hotels not yet paid; the flights are paid, their 50 € of margin are not expected")
+        self.assertEqual(before["still"], 500.0 + 440 + 260)
+        self.assertEqual(before["daily_pool"], 700.0)                                  # meals 440 + 260 in no envelope
+        self.assertEqual(before["daily_budget"], round(700 / 22, 2))
+        by = {e["name"]: e for e in before["envelopes"]}
+        self.assertEqual((by["Vols"]["kind"], by["Repas"]["kind"]), ("booking", "onsite"))
+        self.assertNotIn("per_day", by["Vols"], "a flight has no daily share")
+        during = trip.figures(cfg, trip.count_rows(cfg, [hotel_on_site, meal], [flight, hotel_on_site]), datetime.date(2027, 1, 29))
+        self.assertEqual((during["daily_spent"], during["today_spent"]), (30.0, 30.0), "the hotel paid on the spot is not daily spending")
+        self.assertEqual(during["to_book"], 380.0)
+        self.assertEqual(during["projected"], round(900 + 30 * 21 + 380, 2))
+        self.assertEqual(during["series"][0]["day"], 30.0)
+
+    LODGE = {**CFG, "budget": 2000.0, "envelopes": [
+        {"name": "Vols", "budget": 800.0, "tags": ["v"], "categories": []},
+        {"name": "Hébergement", "budget": 600.0, "tags": ["h"], "categories": []},
+        {"name": "Repas", "budget": 600.0, "tags": [], "categories": ["Resto"]}]}
+
+    def stay(self, id, place, checkin, checkout, price, payments=()):
+        return {"id": id, "place": place, "checkin": checkin, "checkout": checkout, "price": price, "on_site": False, "payments": list(payments)}
+
+    def test_stays_count_nights_paid_gaps_and_doubles(self):
+        hotel = {**self.row(10, "2026-12-01", 250), "tags": ["h"]}
+        deposit = {**self.row(11, "2026-12-02", 50), "tags": ["h"]}
+        rows = trip.count_rows(self.LODGE, [], [hotel, deposit])
+        plan = {"stays": [self.stay("a", "Tokyo", "2027-01-29", "2027-02-03", 250, [10]),        # 5 nights, paid
+                          self.stay("b", "Kyoto", "2027-02-02", "2027-02-06", 300, [11])],       # 4 nights, 50 paid, overlaps one night
+                "open": []}
+        view = trip.figures(self.LODGE, rows, datetime.date(2027, 1, 1), plan)["lodging"]
+        self.assertEqual((view["total"], view["covered"], view["paid"]), (21, 8, 5))
+        self.assertEqual(view["doubles"], ["2027-02-02"])
+        self.assertEqual(view["gaps"], [["2027-02-06", "2027-02-18"]])
+        by = {s["id"]: s for s in view["stays"]}
+        self.assertEqual((by["a"]["status"], by["a"]["nights"], by["a"]["per_night"]), ("paid", 5, 50.0))
+        self.assertEqual((by["b"]["status"], by["b"]["paid"], by["b"]["due"]), ("partial", 50.0, 250.0))
+        self.assertEqual(view["envelope"], "Hébergement")
+
+    def test_settled_bookings_and_stays_make_the_forecast(self):
+        flight = {**self.row(1, "2026-12-01", 750), "tags": ["v"]}
+        hotel = {**self.row(10, "2026-12-01", 250), "tags": ["h"]}
+        rows = trip.count_rows(self.LODGE, [], [flight, hotel])
+        no_stays = trip.figures(self.LODGE, [dict(r) for r in rows], datetime.date(2027, 1, 1))
+        self.assertEqual(no_stays["still"], 0 + (600 - 250) + 600, "flights settled, hotels still up to their budget")
+        plan = {"stays": [self.stay("a", "Tokyo", "2027-01-29", "2027-02-03", 250, [10]),
+                          self.stay("b", "Kyoto", "2027-02-03", "2027-02-19", 400)], "open": []}  # every night covered
+        full = trip.figures(self.LODGE, [dict(r) for r in rows], datetime.date(2027, 1, 1), plan)
+        self.assertEqual(full["still"], 400 + 600, "the unpaid stay, not the rest of the hotel budget")
+        self.assertEqual(full["forecast"], 1000 + 1000)
+        by = {e["name"]: e for e in full["envelopes"]}
+        self.assertEqual((by["Vols"]["state"], by["Hébergement"]["state"], by["Hébergement"]["expected"]), ("settled", "stays", 400.0))
+        kept_open = trip.figures(self.LODGE, [dict(r) for r in rows], datetime.date(2027, 1, 1), {**plan, "open": ["Vols"]})
+        self.assertEqual(kept_open["still"], 50 + 400 + 600, "an open envelope still expects the rest of its budget")
+        self.assertEqual({r["id"]: r["stay"] for r in full["rows"]}, {1: None, 10: "Tokyo"})
+
+    def test_funding_uses_what_is_still_expected(self):
+        f = trip.funding({"budget": 3000.0, "spent": 840.0, "still": 2100.0}, {"name": "p", "saved": 1481.0, "target": 3000.0},
+                         {**self.CFG, "start": datetime.date(2027, 1, 29)}, datetime.date(2026, 11, 26))
+        self.assertEqual((f["to_pay"], f["missing"], f["per_month"]), (2100.0, 619.0, 309.5))
+
+    def test_saving_stays_validates_and_writes_the_plan(self):
+        flight = {**self.row(1, "2026-12-01", 750), "tags": ["v"]}
+        hotel = {**self.row(10, "2026-12-01", 250), "tags": ["h"]}
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(trip, "DATA_FILE", os.path.join(d, "sub", "voyage.json")), \
+             mock.patch.object(trip, "TRIP_FILE", os.path.join(d, "none.json")), \
+             mock.patch.object(trip, "read_trip", lambda: self.LODGE), \
+             mock.patch.object(trip, "trip_rows", lambda cfg: trip.count_rows(cfg, [], [flight, hotel])):
+            sid = trip.save_stay({"place": " Tokyo ", "checkin": "2027-01-29", "checkout": "2027-02-03", "price": "250,00", "payments": [10]})["id"]
+            plan = trip.read_plan(self.LODGE)
+            self.assertEqual([(s["place"], s["price"], s["payments"]) for s in plan["stays"]], [("Tokyo", 250.0, [10])])
+            for bad, why in [({"checkin": "2027-02-03", "checkout": "2027-02-01"}, "après l'arrivée"), ({"price": "abc"}, "Prix"),
+                             ({"place": ""}, "lieu"), ({"payments": [99]}, "ne fait pas partie"), ({"checkin": "2026-01-01"}, "en dehors"),
+                             ({"price": "NaN"}, "Prix")]:
+                with self.assertRaisesRegex(ValueError, why):
+                    trip.save_stay({"place": "Kyoto", "checkin": "2027-02-03", "checkout": "2027-02-06", "price": 100, **bad})
+            with self.assertRaisesRegex(ValueError, "déjà lié"):
+                trip.save_stay({"place": "Kyoto", "checkin": "2027-02-03", "checkout": "2027-02-06", "price": 100, "payments": [10]})
+            trip.save_stay({"id": sid, "place": "Tokyo", "checkin": "2027-01-29", "checkout": "2027-02-04", "price": 300, "payments": [10]})
+            self.assertEqual([s["checkout"] for s in trip.read_plan(self.LODGE)["stays"]], ["2027-02-04"], "same id: replaced, not added")
+            trip.set_envelope({"name": "Vols", "open": True}); self.assertEqual(trip.read_plan(self.LODGE)["open"], ["Vols"])
+            trip.set_envelope({"name": "Vols", "open": False}); self.assertEqual(trip.read_plan(self.LODGE)["open"], [])
+            with self.assertRaises(ValueError):
+                trip.set_envelope({"name": "Inconnue"})
+            trip.delete_stay({"id": sid}); self.assertEqual(trip.read_plan(self.LODGE)["stays"], [])
+            with self.assertRaises(ValueError):
+                trip.delete_stay({"id": sid})
+            # a broken file reads as an empty plan
+            with open(trip.DATA_FILE, "w") as f:
+                f.write("{broken")
+            self.assertEqual(trip.read_plan(self.LODGE)["stays"], [])
+
+    def trip_files(self, d, seed=None, plan=None):
+        """The trip's files in `d`: the read-only seed, an older plan file, and where the page writes."""
+        for name, content in (("seed.json", seed), ("plan.json", plan)):
+            if content is not None:
+                with open(os.path.join(d, name), "w") as f:
+                    json.dump(content, f)
+        return (mock.patch.object(trip, "TRIP_FILE", os.path.join(d, "seed.json")),
+                mock.patch.object(trip, "PLAN_FILE", os.path.join(d, "plan.json")),
+                mock.patch.object(trip, "DATA_FILE", os.path.join(d, "data", "voyage.json")))
+
+    SEED = {"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "tag": "japon",
+            "enveloppes": [{"name": "Vols", "budget": 900, "tags": ["japon-vol"]},
+                           {"name": "Hébergement", "budget": 750, "tags": ["japon-hotel"]},
+                           {"name": "Repas", "budget": 600, "categories": ["Resto", "Courses"]}]}
+
+    def test_the_seed_and_an_older_plan_are_read_until_the_page_saves(self):
+        old = {"trip": "Japon|2027-01-29", "stays": [self.stay("a", "Tokyo", "2027-01-29", "2027-02-03", 250)], "open": ["Vols"]}
+        with tempfile.TemporaryDirectory() as d:
+            a, b, c = self.trip_files(d, self.SEED, old)
+            with a, b, c:
+                cfg = trip.read_trip()
+                self.assertEqual([e["name"] for e in cfg["envelopes"]], ["Vols", "Hébergement", "Repas"])
+                plan = trip.read_plan(cfg)
+                self.assertEqual(([s["place"] for s in plan["stays"]], plan["open"]), (["Tokyo"], ["Vols"]))
+                trip.set_envelope({"name": "Vols", "open": False})
+                self.assertTrue(os.path.exists(trip.DATA_FILE))
+                os.remove(os.path.join(d, "seed.json"))  # from now on the page's own file is the trip
+                self.assertEqual(trip.read_trip()["budget"], 3000.0)
+                self.assertEqual([s["place"] for s in trip.read_plan(cfg)["stays"]], ["Tokyo"])
+
+    def test_save_trip_creates_edits_and_renames_the_tag(self):
+        write = mock.Mock()
+        tags = [{"id": "7", "attributes": {"tag": "japon"}}]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(firefly, "api_write", write), \
+             mock.patch.object(firefly, "api_all", router({"/tags": tags, "/piggy-banks": [{"attributes": {"name": "Projet japon"}}]})):
+            a, b, c = self.trip_files(d)
+            with a, b, c:
+                self.assertIsNone(trip.read_trip())
+                with self.assertRaisesRegex(ValueError, "après le départ"):
+                    trip.save_trip({"name": "Japon", "start": "2027-02-19", "end": "2027-01-29", "budget": 3000})
+                with self.assertRaisesRegex(ValueError, "Budget"):
+                    trip.save_trip({"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": "beaucoup"})
+                with self.assertRaisesRegex(ValueError, "tirelire"):
+                    trip.save_trip({"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "piggy": "Inconnue"})
+                self.assertEqual(trip.save_trip({"name": "Été à Séoul", "start": "2027-01-29", "end": "2027-02-19", "budget": "3 000,50"}), {"tag": "ete-a-seoul"})
+                write.assert_not_called()
+                trip.save_envelope({"name": "Vols", "budget": 900, "tags": "japon-vol"})
+                sid = trip.save_stay({"place": "Tokyo", "checkin": "2027-01-29", "checkout": "2027-02-01", "price": 100})["id"]
+                trip.save_trip({"name": "Japon", "start": "2027-01-30", "end": "2027-02-19", "budget": 3200, "tag": "japon", "piggy": "Projet japon"})
+                cfg = trip.read_trip()
+                self.assertEqual((cfg["name"], cfg["budget"], cfg["tag"], cfg["piggy"], [e["name"] for e in cfg["envelopes"]]),
+                                 ("Japon", 3200.0, "japon", "Projet japon", ["Vols"]), "envelopes kept")
+                self.assertEqual([s["id"] for s in trip.read_plan(cfg)["stays"]], [sid], "a stay is kept when the dates move")
+                write.assert_not_called()  # ete-a-seoul was never used in Firefly III: nothing to rename
+                trip.save_trip({"name": "Japon", "start": "2027-01-30", "end": "2027-02-19", "budget": 3200, "tag": "tokyo", "piggy": "Projet japon"})
+                write.assert_called_once_with("PUT", "/tags/7", {"tag": "tokyo"})
+                trip.save_trip({"name": "Islande", "start": "2027-07-01", "end": "2027-07-10", "budget": 2000, "reset": True})
+                self.assertEqual(trip.read_plan(trip.read_trip())["stays"], [], "a new trip starts with no stays")
+                trip.delete_trip({}); self.assertIsNone(trip.read_trip())
+
+    def test_envelopes_are_added_renamed_moved_and_deleted(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(transactions, "taxonomy", lambda: {"categories": ["Resto", "Courses"]}), \
+             mock.patch.object(firefly, "api_all", router({"/tags": []})):
+            a, b, c = self.trip_files(d, self.SEED)
+            with a, b, c:
+                trip.set_envelope({"name": "Vols", "open": True})
+                trip.save_envelope({"original": "Vols", "name": "Avion", "budget": "950", "tags": ["japon-vol"]})
+                cfg = trip.read_trip()
+                self.assertEqual((cfg["envelopes"][0]["name"], cfg["envelopes"][0]["budget"]), ("Avion", 950.0))
+                self.assertEqual(trip.read_plan(cfg)["open"], ["Avion"], "an open envelope stays open when renamed")
+                self.assertEqual(trip.save_envelope({"name": "Activités", "budget": 300}), {"name": "Activités"})
+                self.assertEqual(trip.read_trip()["envelopes"][-1]["tags"], ["japon-activites"], "an envelope with no rule gets a tag")
+                self.assertEqual(trip.envelope_kind(trip.read_trip()["envelopes"][-1]), "booking", "tags only: a booking, unless told")
+                trip.save_envelope({"original": "Activités", "name": "Activités", "budget": 300, "tags": ["japon-activites"], "kind": "onsite"})
+                self.assertEqual(trip.envelope_kind(trip.read_trip()["envelopes"][-1]), "onsite")
+                for bad, why in [({"name": "avion"}, "déjà"), ({"name": ""}, "nom"), ({"name": "X", "budget": -1}, "Budget"),
+                                 ({"name": "X", "categories": ["Inconnue"]}, "Catégorie inconnue"), ({"name": "Non classé"}, "nom"),
+                                 ({"original": "Nope", "name": "X"}, "introuvable"), ({"name": "X", "tags": ['a"b']}, "guillemet")]:
+                    with self.assertRaisesRegex(ValueError, why):
+                        trip.save_envelope({"budget": 10, **bad})
+                trip.save_envelope({"original": "Repas", "name": "Repas", "budget": 600, "categories": ["Resto"], "nights": True})
+                trip.save_envelope({"original": "Hébergement", "name": "Hébergement", "budget": 750, "tags": ["japon-hotel"], "nights": True})
+                self.assertEqual([e["name"] for e in trip.read_trip()["envelopes"] if e["nights"]], ["Hébergement"], "one envelope holds the nights")
+                trip.move_envelope({"name": "Activités", "step": -1})
+                trip.move_envelope({"name": "Avion", "step": -1})  # already first: nothing moves
+                self.assertEqual([e["name"] for e in trip.read_trip()["envelopes"]], ["Avion", "Hébergement", "Activités", "Repas"])
+                trip.delete_envelope({"name": "Avion"})
+                self.assertEqual(trip.read_plan(trip.read_trip())["open"], [])
+                with self.assertRaises(ValueError):
+                    trip.delete_envelope({"name": "Avion"})
+
+    def test_expenses_are_moved_left_out_and_added(self):
+        cfg = trip.clean_trip(self.SEED)
+        meal = {**self.row(5, "2027-02-01", 30, category="Resto"), "tags": ["japon", "japon-vol"], "group": "50"}
+        shop = {**self.row(6, "2027-02-02", 20, category="Shopping"), "tags": [], "group": "60"}
+        write = mock.Mock()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(firefly, "api_write", write), \
+             mock.patch.object(trip, "trip_rows", lambda cfg: trip.count_rows(cfg, [meal, shop], [meal])):
+            a, b, c = self.trip_files(d, self.SEED)
+            with a, b, c:
+                trip.assign({"id": 5, "envelope": "Hébergement"})
+                write.assert_called_with("PUT", "/transactions/50", {"apply_rules": False, "fire_webhooks": False,
+                                         "transactions": [{"transaction_journal_id": "5", "tags": ["japon", "japon-hotel"]}]})
+                trip.assign({"id": 6, "envelope": "Repas"})
+                self.assertEqual(write.call_args[0][2]["transactions"], [{"transaction_journal_id": "6", "tags": ["japon"], "category_name": "Resto"}])
+                with self.assertRaisesRegex(ValueError, "ne fait pas partie"):
+                    trip.assign({"id": 99, "envelope": "Repas"})
+                trip.exclude({"id": 6})
+                plan = trip.read_plan(cfg)
+                self.assertEqual(plan["excluded"], [6])
+                out = trip.figures(cfg, trip.count_rows(cfg, [meal, shop], [meal]), datetime.date(2027, 2, 3), plan)
+                self.assertEqual(([r["id"] for r in out["rows"]], [r["id"] for r in out["excluded"]], out["spent"]), ([5], [6], 30.0))
+                trip.exclude({"id": 6, "excluded": False}); self.assertEqual(trip.read_plan(cfg)["excluded"], [])
+                with mock.patch.object(transactions, "create_transaction") as create:
+                    trip.add_expense({"amount": "12", "description": "Ramen", "date": "2026-11-20", "account": "Courant", "envelope": "Repas"})
+                    create.assert_called_once()
+                    self.assertEqual((create.call_args[0][0]["category"], create.call_args[1]["tags"]), ("Resto", ["japon"]))
+                    trip.add_expense({"amount": "80", "description": "Ryokan", "date": "2026-11-20", "account": "Courant", "envelope": "Hébergement"})
+                    self.assertEqual(create.call_args[1]["tags"], ["japon", "japon-hotel"])
+
+    def test_create_transaction_sends_the_tags(self):
+        write = mock.Mock()
+        with mock.patch.object(transactions, "taxonomy", lambda: {"categories": [], "budgets": [], "accounts": ["Courant"]}), \
+             mock.patch.object(firefly, "api_write", write):
+            transactions.create_transaction({"kind": "expense", "amount": "12", "description": "Ramen", "date": "2026-11-20", "account": "Courant"}, tags=["japon"])
+        self.assertEqual(write.call_args[0][2]["transactions"][0]["tags"], ["japon"])
+
     def test_read_trip_validates_the_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "voyage.json")
-            with mock.patch.object(trip, "TRIP_FILE", path):
+            with mock.patch.object(trip, "TRIP_FILE", path), mock.patch.object(trip, "DATA_FILE", os.path.join(d, "data.json")), \
+                 mock.patch.object(trip, "PLAN_FILE", os.path.join(d, "plan.json")):
                 self.assertIsNone(trip.read_trip())
                 with open(path, "w") as f:
                     json.dump({"start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "tag": "japon"}, f)
@@ -887,6 +1376,15 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
         self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
 
+    def test_page_has_a_csp_that_allows_its_one_inline_script_by_hash(self):
+        r, body = self.request("GET", "/")
+        csp = r.getheader("Content-Security-Policy")
+        self.assertIn("script-src 'self' 'sha256-", csp)
+        inline = re.search(rb"<script>(.*?)</script>", body, re.S).group(1)
+        digest = base64.b64encode(hashlib.sha256(inline).digest()).decode()
+        self.assertIn(f"'sha256-{digest}'", csp)
+        self.assertIsNone(self.request("GET", "/healthz")[0].getheader("Content-Security-Policy"))
+
     def test_page_is_gzipped_with_an_etag_and_revalidates(self):
         r, raw = self.request("GET", "/", {"Accept-Encoding": "gzip"})
         self.assertEqual(r.status, 200); self.assertEqual(r.getheader("Content-Encoding"), "gzip")
@@ -914,12 +1412,15 @@ class HttpTests(unittest.TestCase):
             for target in imported:
                 self.assertTrue(os.path.isfile(os.path.join(base, target)), f"{name} imports missing {target}")
 
-    def test_service_worker_precaches_exactly_the_modules(self):
-        import re
-        with open(os.path.join(app.HERE, "static", "sw.js"), encoding="utf-8") as f:
-            listed = set(re.search(r"const MODULES = \[(.*?)\]", f.read()).group(1).replace("'", "").replace(" ", "").split(","))
-        on_disk = {n[:-3] for n in os.listdir(os.path.join(app.HERE, "static", "js")) if n.endswith(".js")}
-        self.assertEqual(listed, on_disk, "update MODULES in static/sw.js when a module is added or removed")
+    def test_index_points_at_the_hashed_bundle_when_there_is_one(self):
+        files = {"/a/app.abc.js": ("dist/app.js", "application/javascript"), "/a/app.abc.css": ("dist/app.css", "text/css"),
+                 "/a/chart.abc.js": ("static/chart.umd.js", "application/javascript")}
+        with mock.patch.object(app, "_bundle", files):
+            html = app.index_html().decode()
+        self.assertIn('src="/a/app.abc.js"', html); self.assertIn('href="/a/app.abc.css"', html)
+        self.assertIn('defer src="/a/chart.abc.js"', html); self.assertNotIn("/js/main.js", html)
+        with mock.patch.object(app, "_bundle", {}):
+            self.assertIn("/js/main.js", app.index_html().decode())
 
     def test_head_has_no_body(self):
         r, body = self.request("HEAD", "/healthz"); self.assertEqual((r.status, body), (200, b""))
@@ -949,9 +1450,18 @@ class HttpTests(unittest.TestCase):
             r, body = self.request("GET", "/api/bills")
         self.assertEqual(r.status, 500); self.assertNotIn(b"secret", body); self.assertEqual(json.loads(body), {"error": "Erreur interne"})
 
-    def test_bad_month_is_a_502_not_a_crash(self):
-        for path in ("/api/flow?month=zz", "/api/transactions?month=", "/api/budgets?month=2026-13"):
-            self.assertEqual(self.request("GET", path)[0].status, 502, path)
+    def test_bad_parameters_are_a_400_with_a_message(self):
+        for path in ("/api/flow?month=zz", "/api/transactions?month=", "/api/budgets?month=2026-13", "/api/bilan?month=../x",
+                     "/api/data?months=abc", "/api/transactions?start=2026-01-01&end=nope",
+                     "/api/transactions?start=2026-02-01&end=2026-01-01", "/api/transactions?start=2020-01-01&end=2026-01-01",
+                     "/api/history?symbol=CW8.PA&span=10y"):
+            r, body = self.request("GET", path)
+            self.assertEqual(r.status, 400, path); self.assertTrue(json.loads(body)["error"], path)
+
+    def test_a_good_range_reaches_the_data_layer(self):
+        with mock.patch.object(transactions, "range_transactions", mock.Mock(return_value=[])) as rng:
+            self.assertEqual(self.request("GET", "/api/transactions?start=2026-01-01&end=2026-03-31")[0].status, 200)
+        rng.assert_called_once_with("2026-01-01", "2026-03-31")
 
     POST_HEADERS = {"Content-Type": "application/json", "X-Requested-With": "dashboard"}
 
@@ -970,6 +1480,12 @@ class HttpTests(unittest.TestCase):
 
     def test_post_validates_the_body(self):
         self.assertEqual(self.post(b"not json")[0].status, 400)
+        self.assertEqual(self.post(b"[1, 2]")[0].status, 400, "a body that is not an object")
+        with mock.patch.object(goals, "move_piggy") as move:
+            for constant in (b"NaN", b"Infinity", b"-Infinity"):
+                r, body = self.post(b'{"action": "move", "name": "A", "amount": ' + constant + b'}')
+                self.assertEqual(r.status, 400, constant)
+            move.assert_not_called()
         self.assertEqual(self.post({"action": "drop-everything"})[0].status, 400)
         self.assertEqual(self.post(json.dumps({"action": "create", "pad": "x" * 5000}))[0].status, 400, "body size is capped")
         self.assertEqual(self.post({"action": "create"}, path="/api/other")[0].status, 404)
@@ -993,11 +1509,102 @@ class HttpTests(unittest.TestCase):
             self.request("GET", "/api/bills"); self.assertEqual(bills.call_count, 2)
         self.assertEqual(self.post({"action": "create"}, path="/api/transaction")[0].status, 400)
 
+    def test_trip_writes_drop_the_trip_cache(self):
+        with mock.patch.object(trip, "trip_data", mock.Mock(side_effect=lambda: {"n": time.time()})) as data, \
+             mock.patch.object(trip, "save_stay", mock.Mock(return_value={"id": "x"})) as save:
+            self.request("GET", "/api/trip"); self.request("GET", "/api/trip"); self.assertEqual(data.call_count, 1)
+            r, body = self.post({"action": "save_stay", "place": "Tokyo"}, path="/api/trip")
+            self.assertEqual((r.status, json.loads(body)), (200, {"id": "x"})); save.assert_called_once()
+            self.request("GET", "/api/trip"); self.assertEqual(data.call_count, 2)
+        self.assertEqual(self.post({"action": "drop"}, path="/api/trip")[0].status, 400)
+
     def test_post_unexpected_error_is_a_500(self):
         with mock.patch.object(goals, "delete_piggy", mock.Mock(side_effect=RuntimeError("boom"))), mock.patch("builtins.print"):
             r, body = self.post({"action": "delete"})
         self.assertEqual(r.status, 500); self.assertNotIn(b"boom", body)
 
+
+
+class ManageTests(unittest.TestCase):
+    """Transactions edited in full, budgets and their limits, bills (manage.py)."""
+
+    def setUp(self):
+        self.writes = []
+        patch = mock.patch.object(firefly, "api_write", lambda method, path, body=None: self.writes.append((method, path, body)) or {"data": {"id": "9"}})
+        patch.start()
+        self.addCleanup(patch.stop)
+        tax = mock.patch.object(transactions, "taxonomy", lambda: {"categories": ["Courses", "Sorties"], "budgets": ["Vie"], "accounts": []})
+        tax.start()
+        self.addCleanup(tax.stop)
+
+    def journal(self, splits=1, category="Courses", kind="withdrawal"):
+        rows = [{"transaction_journal_id": str(40 + i), "category_name": category, "type": kind} for i in range(splits)]
+        return lambda path, params=None: {"data": {"id": "7", "attributes": {"transactions": rows}}}
+
+    def test_update_sends_only_the_fields_given_and_checks_them(self):
+        with fake_dt(), mock.patch.object(firefly, "api", self.journal()):
+            manage.update_transaction({"id": 40, "description": "  Pain   frais ", "amount": "12,5", "date": "2026-11-20", "category": "Sorties", "budget": ""})
+            change = self.writes[-1][2]["transactions"][0]
+            self.assertEqual(self.writes[-1][:2], ("PUT", "/transactions/7"))
+            self.assertEqual(change, {"transaction_journal_id": "40", "description": "Pain frais", "amount": "12.50",
+                                      "date": "2026-11-20", "category_name": "Sorties", "budget_name": ""})
+            for bad, message in [({"amount": "-3"}, "Montant"), ({"date": "2030-01-01"}, "futur"), ({"category": "Nope"}, "Catégorie"),
+                                 ({"description": " "}, "libellé"), ({}, "Rien")]:
+                with self.assertRaisesRegex(ValueError, message):
+                    manage.update_transaction({"id": 40, **bad})
+        with mock.patch.object(firefly, "api", self.journal(category="Valorisation")), self.assertRaisesRegex(ValueError, "valorisations"):
+            manage.update_transaction({"id": 40, "notes": "x"})
+        with mock.patch.object(firefly, "api", self.journal(kind="deposit")):
+            manage.update_transaction({"id": 40, "budget": "Vie", "notes": "salaire"})
+        self.assertNotIn("budget_name", self.writes[-1][2]["transactions"][0])  # income has no budget
+
+    def test_delete_removes_the_group_or_only_its_split(self):
+        with mock.patch.object(firefly, "api", self.journal()):
+            manage.delete_transaction({"id": 40})
+        with mock.patch.object(firefly, "api", self.journal(splits=2)):
+            manage.delete_transaction({"id": 41})
+        self.assertEqual([w[:2] for w in self.writes], [("DELETE", "/transactions/7"), ("DELETE", "/transaction-journals/41")])
+
+    def test_budget_create_rename_and_limits(self):
+        budgets = [{"id": "1", "attributes": {"name": "Vie"}}, {"id": "2", "attributes": {"name": "Loisirs"}}]
+        limits = {"/budgets/1/limits": [{"id": "11"}]}
+        with mock.patch.object(firefly, "api_all", router({"/budgets": budgets})), \
+             mock.patch.object(firefly, "api", lambda path, params=None: {"data": limits.get(path, [])}):
+            manage.save_budget({"name": "Courses", "default": "200", "month": "2026-11", "limit": "200"})
+            self.assertEqual(self.writes[0], ("POST", "/budgets", {"name": "Courses", "auto_budget_type": "reset", "auto_budget_amount": "200.00",
+                                                                     "auto_budget_period": "monthly", "auto_budget_currency_code": "EUR", "active": True}))
+            self.assertEqual(self.writes[1], ("POST", "/budgets/9/limits", {"start": "2026-11-01", "end": "2026-11-30", "amount": "200.00", "currency_code": "EUR"}))
+            self.writes.clear()
+            manage.save_budget({"original": "Vie", "name": "Vie quotidienne", "default": "", "month": "2026-11", "limit": "80"})
+            self.assertEqual(self.writes, [("PUT", "/budgets/1", {"name": "Vie quotidienne", "auto_budget_type": "none"}),
+                                           ("PUT", "/budgets/1/limits/11", {"amount": "80.00"})])
+            self.writes.clear()
+            manage.save_budget({"original": "Vie", "name": "Vie", "month": "2026-11", "limit": ""})
+            self.assertEqual(self.writes[-1], ("DELETE", "/budgets/1/limits/11", None))
+            with self.assertRaisesRegex(ValueError, "déjà"):
+                manage.save_budget({"original": "Vie", "name": "Loisirs"})
+            with self.assertRaisesRegex(ValueError, "inconnu"):
+                manage.archive_budget({"name": "Nope"})
+            manage.archive_budget({"name": "Loisirs"})
+            self.assertEqual(self.writes[-1], ("PUT", "/budgets/2", {"name": "Loisirs", "active": False}))
+
+    def test_bills_are_created_changed_and_deleted(self):
+        bills = [{"id": "3", "attributes": {"name": "Claude"}}]
+        with mock.patch.object(firefly, "api_all", router({"/bills": bills})), \
+             mock.patch.object(firefly, "api", lambda path, params=None: {"data": {"id": path.rsplit("/", 1)[1]}}):
+            manage.save_bill({"name": "Netflix", "min": "13,49", "max": "", "frequency": "monthly", "date": "2026-12-03"})
+            self.assertEqual(self.writes[-1], ("POST", "/bills", {"name": "Netflix", "amount_min": "13.49", "amount_max": "13.49", "date": "2026-12-03",
+                                                                    "repeat_freq": "monthly", "skip": 0, "currency_code": "EUR", "active": True}))
+            manage.save_bill({"id": "3", "name": "Claude", "min": "20", "max": "25", "frequency": "monthly", "date": "2026-12-21"})
+            self.assertEqual(self.writes[-1][:2], ("PUT", "/bills/3"))
+            for bad, message in [({"name": "Claude"}, "déjà"), ({"min": "5", "max": "2"}, "maximum"), ({"frequency": "daily"}, "Fréquence"), ({"min": "x"}, "Montant")]:
+                with self.assertRaisesRegex(ValueError, message):
+                    manage.save_bill({"name": "Spotify", "min": "10", "frequency": "monthly", "date": "2026-12-01", **bad})
+            manage.delete_bill({"id": "3"})
+            self.assertEqual(self.writes[-1], ("DELETE", "/bills/3", None))
+
+    def test_every_action_table_is_known(self):
+        self.assertEqual(set(manage.ACTIONS), {"/api/value", "/api/transaction", "/api/budget", "/api/bill"})
 
 if __name__ == "__main__":
     unittest.main()

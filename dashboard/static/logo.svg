@@ -1,14 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Cairn">
   <defs>
-    <linearGradient id="g" x1="8" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4f5bd5"/>
-      <stop offset="1" stop-color="#b05fe0"/>
-    </linearGradient>
+    <linearGradient id="bg" x1="6" y1="2" x2="58" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5a67ec"/><stop offset=".55" stop-color="#6a4fd9"/><stop offset="1" stop-color="#9a4bd0"/></linearGradient>
+    <linearGradient id="s1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9defb"/></linearGradient>
+    <linearGradient id="s2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e3e6fc"/></linearGradient>
+    <linearGradient id="s3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eceefd"/></linearGradient>
+    <linearGradient id="s4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f3f4ff"/></linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <g fill="#fff" stroke="#6a5bd8" stroke-width="2.2" stroke-linejoin="round">
-    <ellipse cx="31" cy="46" rx="19" ry="9.5"/>
-    <ellipse cx="34.5" cy="32.5" rx="13.5" ry="7.5"/>
-    <ellipse cx="31.5" cy="21" rx="8.5" ry="5.5"/>
-  </g>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/><rect x=".6" y=".6" width="62.8" height="62.8" rx="14.4" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="1.2"/>
+  
+<g>
+  <ellipse cx="32.6" cy="53.6" rx="19.5" ry="2.6" fill="#1b1f5e" opacity=".3"/>
+  <path d="M12.4 46.2c0-5.2 8.3-9.2 19.6-9.2s19.6 4 19.6 9.2c0 5.6-8.6 8.6-19.6 8.6s-19.6-3-19.6-8.6z" fill="url(#s1)"/>
+  <path d="M18.4 35.6c0-4.6 6.7-8 15.4-8s14.8 3.4 14.8 7.8c0 4.6-6.3 7.4-14.8 7.4s-15.4-2.6-15.4-7.2z" transform="translate(0 1.7)" fill="#3b2fa6" opacity=".24"/>
+  <path d="M18.4 35.6c0-4.6 6.7-8 15.4-8s14.8 3.4 14.8 7.8c0 4.6-6.3 7.4-14.8 7.4s-15.4-2.6-15.4-7.2z" fill="url(#s2)"/>
+  <path d="M22.4 25.3c0-3.6 4.8-6.2 10.6-6.2s10 2.6 10 5.9c0 3.5-4.4 5.6-10 5.6s-10.6-1.9-10.6-5.3z" transform="translate(0 1.7)" fill="#3b2fa6" opacity=".24"/>
+  <path d="M22.4 25.3c0-3.6 4.8-6.2 10.6-6.2s10 2.6 10 5.9c0 3.5-4.4 5.6-10 5.6s-10.6-1.9-10.6-5.3z" fill="url(#s3)"/>
+  <path d="M27.4 16.4c0-2.6 2.4-4.6 5.6-4.6s5.4 1.9 5.4 4.4c0 2.6-2.4 4.2-5.4 4.2s-5.6-1.4-5.6-4z" transform="translate(0 1.7)" fill="#3b2fa6" opacity=".24"/>
+  <path d="M27.4 16.4c0-2.6 2.4-4.6 5.6-4.6s5.4 1.9 5.4 4.4c0 2.6-2.4 4.2-5.4 4.2s-5.6-1.4-5.6-4z" fill="url(#s4)"/>
+</g>
+  
 </svg>

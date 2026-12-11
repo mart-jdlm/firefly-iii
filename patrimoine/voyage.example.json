@@ -4,5 +4,54 @@
   "end": "2027-02-19",
   "budget": 3000,
   "tag": "japon",
-  "piggy": "Projet japon"
+  "piggy": "Projet japon",
+  "enveloppes": [
+    {
+      "name": "Vols",
+      "budget": 900,
+      "tags": [
+        "japon-vol"
+      ]
+    },
+    {
+      "name": "Hébergement",
+      "budget": 750,
+      "tags": [
+        "japon-hotel"
+      ]
+    },
+    {
+      "name": "Repas",
+      "budget": 600,
+      "categories": [
+        "Restaurants & Fast Food",
+        "Courses Alimentaires"
+      ]
+    },
+    {
+      "name": "Transports sur place",
+      "budget": 250,
+      "categories": [
+        "Transports en commun"
+      ]
+    },
+    {
+      "name": "Activités",
+      "budget": 300,
+      "tags": [
+        "japon-activite"
+      ],
+      "categories": [
+        "Sorties"
+      ]
+    },
+    {
+      "name": "Shopping et imprévus",
+      "budget": 200,
+      "categories": [
+        "Shopping",
+        "Autres"
+      ]
+    }
+  ]
 }

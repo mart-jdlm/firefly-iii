@@ -2,11 +2,12 @@
 import { GROUPS } from './consts.js';
 import { $, bubble, css, el, legend2, mk, pill, spark } from './dom.js';
 import { eur, mlabel, sign } from './format.js';
-import { all, range, shown } from './state.js';
+import { all, before, range, shown } from './state.js';
 import { runway } from './logic.js';
+import { openValue } from './manage.js';
 
 export function renderAssets(){
- const rows=shown(),last=rows[rows.length-1].net_worth,first=rows[0].net_worth;
+ const rows=shown(),last=rows[rows.length-1].net_worth,first=before();
  const span=range===12?'1 an':range===24?'2 ans':range+' mois';
  const ASSET=GROUPS.filter(([k])=>k!=='dettes');
  const assets=ASSET.reduce((a,[k])=>a+last[k],0);
@@ -49,10 +50,12 @@ export function renderAssets(){
   const head=el('div',{className:'chead'},[dot,el('b',{textContent:n}),el('span',{className:'cshare',textContent:share}),
    el('span',{className:'pill '+(Math.abs(d)<1?'':(k==='dettes'?d>=0:d>0)?'up':'down'),textContent:Math.abs(d)<1?'stable':sign(d)}),el('b',{className:'ctotal',textContent:eur(gtotal(k))})]);
   const items=list.map(a=>{
-   const series=rows.map(r=>(r.net_worth.accounts.find(x=>x.name===a.name)||{balance:0}).balance);
+   const at=nw=>(nw.accounts.find(x=>x.name===a.name)||{balance:0}).balance;
+   const series=[at(first),...rows.map(r=>at(r.net_worth))];
    const dd=series[series.length-1]-series[0];
    const trend=el('span',{className:'vs'+(Math.abs(dd)<1?'':dd>0?' up':' down'),textContent:Math.abs(dd)<1?'':sign(dd)});trend.style.width='72px';
-   return el('div',{className:'item'},[bubble(a.name,col+'22'),el('span',{className:'name',textContent:a.name}),spark(series,col),trend,el('span',{className:'amt fix',textContent:eur(a.balance)})]);
+   const life=a.name.startsWith('Assurance vie');
+   return el('div',{className:'item'+(life?' click':''),...(life?{title:'Mettre à jour la valeur',onclick:()=>openValue(a)}:{})},[bubble(a.name,col+'22'),el('span',{className:'name',textContent:a.name}),spark(series,col),trend,el('span',{className:'amt fix',textContent:eur(a.balance)})]);
   });
   return el('section',{className:'card mb'},[head,el('div',{className:'list'},items)]);
  }).filter(Boolean);

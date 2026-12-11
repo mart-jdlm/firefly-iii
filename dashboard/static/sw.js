@@ -1,9 +1,8 @@
 /* Cairn service worker: the app shell works offline, and the last figures are kept to be shown
    (with a banner) when the server cannot be reached. Set CACHE_API to false to keep no figures
    on the device. The assistant (/chat) and every write are never touched. */
-const SHELL = 'cairn-shell-v13', DATA = 'cairn-data-v1', CACHE_API = true;
-const MODULES = ['add', 'api', 'assets', 'budget', 'chat', 'consts', 'dom', 'edit', 'format', 'future', 'gestures', 'invest', 'keys', 'layout', 'line', 'logic', 'main', 'overview', 'privacy', 'recurring', 'review', 'search', 'state', 'tabs', 'theme', 'transactions', 'trip'];
-const PRECACHE = ['/', '/app.css', ...MODULES.map(m => `/js/${m}.js`), '/chart.js', '/logo.svg', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png'];
+const SHELL = 'cairn-shell-v18', DATA = 'cairn-data-v1', CACHE_API = true;
+const PRECACHE = ['/', '/logo.svg', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -35,7 +34,8 @@ async function networkFirst(request) {
 async function appNetworkFirst(request) {
   const cache = await caches.open(SHELL);
   try {
-    const response = await fetch(request);
+    // a slow link falls back to the copy on the device after 4 s instead of leaving a blank page
+    const response = await Promise.race([fetch(request), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
     if (response.ok) cache.put(request, response.clone());
     return response;
   } catch (err) {
@@ -43,6 +43,16 @@ async function appNetworkFirst(request) {
     if (!hit) throw err;
     return hit;
   }
+}
+
+// Files named after their hash (/a/...) never change: the device copy is always right.
+async function cacheFirst(request) {
+  const cache = await caches.open(SHELL);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.ok) cache.put(request, response.clone());
+  return response;
 }
 
 async function staleWhileRevalidate(request) {
@@ -57,6 +67,7 @@ self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== self.location.origin || u.pathname.startsWith('/chat') || u.pathname === '/healthz') return;
   if (u.pathname.startsWith('/api/')) { if (CACHE_API) e.respondWith(networkFirst(r)); return; }
+  if (u.pathname.startsWith('/a/')) { e.respondWith(cacheFirst(r)); return; }
   if (u.pathname === '/' || u.pathname === '/app.css' || u.pathname.startsWith('/js/')) { e.respondWith(appNetworkFirst(r)); return; }
   e.respondWith(staleWhileRevalidate(r));
 });
