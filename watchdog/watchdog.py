@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hourly health check of the server; mails when something is wrong (see the README, "Monitoring").
 
-Checks: every container is up and healthy (Popote included), the web pages answer, the Firefly III, Obsidian and Popote backups are recent,
+Checks: every container is up and healthy (Popote included), the web pages answer, the Firefly III, Obsidian, Popote and other-apps backups are recent,
 the popote-ia user service (Popote's AI assistant) runs and shows signs of life, no job of the cron service keeps failing, the disk is not
 full. Mails once per set of problems (and once more when they are gone), not every hour.
 Standard library only; runs on the host.
@@ -74,6 +74,11 @@ def problems() -> list[str]:
     if not popote.exists() or hours_since(popote.stat().st_mtime) > BACKUP_MAX_HOURS:
         found.append("La sauvegarde de Popote n'a pas réussi depuis plus de 30 h "
                      "(voir : ~/popote/backups/backup.log)")
+
+    applis = Path.home() / "sauvegardes-applis/.last-success"
+    if not applis.exists() or hours_since(applis.stat().st_mtime) > BACKUP_MAX_HOURS:
+        found.append("La sauvegarde des autres applis n'a pas réussi depuis plus de 30 h "
+                     "(voir : ~/sauvegardes-applis/sauvegarde.log)")
 
     found += popote_ia()
 
