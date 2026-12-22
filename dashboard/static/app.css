@@ -688,3 +688,147 @@ button,input,select,textarea{font-family:inherit}
 .pgrid{align-items:center}
 .dtile{border-radius:14px}
 .rec{border-radius:14px}
+
+/* ===== Copier pour une IA ===== */
+.md-box.wide{width:min(620px,100%)}
+.ai-parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:2px 16px;margin-bottom:12px}
+.ai-parts label{display:flex;gap:10px;align-items:center;min-height:36px;font-weight:600;font-size:13.5px;line-height:1.35;cursor:pointer}
+.ai-parts input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.ai-q{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute);margin-bottom:10px}
+.ai-q textarea,.ai-preview{width:100%;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--soft);color:var(--fg);padding:10px 12px;font:inherit;font-size:14px;outline:none;resize:vertical}
+.ai-preview{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;word-spacing:0;white-space:pre-wrap}
+.ai-size{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+body.priv .ai-preview{filter:blur(6px)}
+#txMore{display:none}
+
+/* a goal's facts are a wrapping line, not the two-column list of .facts */
+.goal .facts{display:flex;margin:0;font-size:13px}
+
+/* ===== Phone ===== */
+@media(max-width:760px){
+ .content{padding:12px 12px calc(148px + env(safe-area-inset-bottom))}
+ .card{padding:16px;border-radius:16px}
+ .mb,.two{margin-bottom:12px}.two{gap:12px}
+ .sect{margin:22px 0 10px}
+
+ /* header: title and actions on one line, the month under them */
+ .bar{align-items:center;gap:6px;margin:0 0 12px}
+ .bar h1{font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #pageSub{display:none}
+ .bar .icon{width:40px;height:40px}
+ #monthnav{justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px}
+ #monthnav .icon{border:0;height:36px}
+ .subnav{margin:-4px 0 12px}
+ .subnav a{flex:1;text-align:center;padding:10px 6px}
+
+ /* key figures: three side by side instead of three screens of boxes */
+ .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+ .tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 10px}
+ .tile .tag{font-size:11.5px;margin:0;gap:5px;line-height:1.3}
+ .tile .kpi{font-size:19px;margin:0;text-align:left;white-space:nowrap;letter-spacing:-.03em}
+ .tile .pill{font-size:10.5px;line-height:1.35;padding:0;background:none;border-radius:0;display:block;font-weight:700}
+
+ .hero .big{font-size:40px}
+ .hero-chart{height:160px;margin:8px -6px 4px}
+ .chart{height:210px}.chart.tall{height:260px}.flow-chart{height:200px}
+ .donut-wrap{height:180px}
+
+ /* rows: names wrap on two lines rather than being cut */
+ .list .item{gap:10px;padding:11px 0}
+ .item .name{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+ .tx .name b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+ .item .name small{white-space:normal}
+ .item .amt.fix{min-width:0}
+ .item .vs:empty{display:none}
+ .item .vs{width:auto!important}
+ .tx{gap:10px}
+ .det{margin-left:0}
+
+ /* card headings: the hint goes under the title, the button stays beside it */
+ .card-head,.cardhead{flex-wrap:wrap;row-gap:6px}
+ .card-head h3,.cardhead h3{flex:1 1 auto}
+ .card-head .note,.cardhead .note{order:3;flex:1 0 100%}
+ .chead{gap:4px 8px}
+ .chead b:not(.ctotal){flex:1}
+ .chead .pill{order:1}.chead .ctotal{order:2}
+ .chead .cshare{order:3;flex:1 0 100%;font-size:12px}
+ .legend{flex-wrap:wrap;gap:6px 14px}
+ #billList .chip{display:none}
+ .goal .gact .btn,.goal .mini{height:38px}
+ .goal .gact .btn{flex:1;padding:0 8px}
+ .goal .mini{flex:1 0 100%;width:auto}
+ .env-top{flex-wrap:wrap;row-gap:2px}
+ .env-kind{flex:1}
+ .env-top b{order:3;flex:1 0 100%;white-space:normal}
+ .card:has(>.sankey-wrap)>h3::after{content:"faire glisser →";float:right;font-size:12px;font-weight:600;color:var(--mute)}
+
+ /* transactions: search first, the other filters on demand */
+ #txMore{display:inline-block;height:42px}
+ #txMore[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
+ .toolbar input[type=search]{min-width:0;flex:1 1 calc(100% - 120px)}
+ #p-transactions .toolbar:not(.open)>:not(#q):not(#txMore):not(#txReset){display:none}
+ #p-transactions .toolbar select{flex:1 1 calc(50% - 5px);min-width:0}
+ #p-transactions .toolbar .seg2{width:100%}
+ #p-transactions .toolbar .seg2 button{flex:1;padding:8px 2px}
+ .toolbar .dates{width:100%}.toolbar .dates input{flex:1;width:auto}
+ .sumline{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px;padding-top:12px}
+ .sumline .stat small{font-size:11px}
+ .sumline .stat b{font-size:15px;white-space:nowrap}
+
+ /* fingers: bigger targets, and 16px fields so iOS does not zoom */
+ .btn.small{min-height:36px}
+ .seg2 button,.ranges button{min-height:34px}
+ input:not([type=checkbox]):not([type=range]),select,textarea{font-size:16px!important}
+ .md-box .big-in input{font-size:26px!important}
+
+ /* dialogs rise from the bottom, under the thumb */
+ .md{align-items:flex-end;padding:0;overflow:hidden}
+ .md-box,.md-box.wide{width:100%;max-height:92vh;max-height:92dvh;overflow-y:auto;border-radius:20px 20px 0 0;border-width:1px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+ .md-box .edit-row .btn{min-height:44px}
+ .md-box .edit-row .btn.primary{flex:1}
+ .ai-parts{grid-template-columns:minmax(0,1fr)}
+
+ /* tab bar: six equal columns */
+ .tabbar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;padding:4px 2px calc(4px + env(safe-area-inset-bottom));overflow:visible}
+ .tabbar a{min-width:0;padding:4px 0;gap:2px;font-size:10px;letter-spacing:-.02em;min-height:50px}
+ .tabbar a svg{width:44px;height:26px;padding:3px 12px;border-radius:99px;box-sizing:border-box}
+ .tabbar a.on svg{background:var(--accent2)}
+ .tabbar .badge{top:0;right:calc(50% - 20px)}
+ .fab{right:12px;width:50px;height:50px;padding:0;justify-content:center;bottom:calc(72px + env(safe-area-inset-bottom))}
+}
+
+/* wider screens: the end of a page still clears the assistant button (and the tab bar under 900px) */
+@media(min-width:761px){.content{padding-bottom:calc(96px + env(safe-area-inset-bottom))}}
+@media(min-width:761px) and (max-width:900px){.content{padding-bottom:calc(150px + env(safe-area-inset-bottom))}}
+/* the copy button stays in reach while the sheet scrolls */
+@media(max-width:760px){.md-box .ai-actions{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--card);margin:8px -16px calc(-18px - env(safe-area-inset-bottom));padding:10px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}}
+
+/* ===== Assistant: conversation history ===== */
+.chat header .icon svg{display:block;margin:auto}
+.chat header .icon.on{background:var(--accent);color:#fff}
+.hhead{color:var(--mute);font-size:13px;margin-bottom:2px}.hhead b{font-weight:600}
+.hempty{color:var(--mute);font-size:14px;margin:8px 0}
+.hrow{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:14px;background:var(--card);flex:none}
+.hrow.cur{border-color:var(--accent)}
+.hrow:hover{border-color:var(--accent)}
+.hopen{flex:1;min-width:0;text-align:left;background:none;border:0;padding:10px 4px 10px 14px;cursor:pointer;color:inherit;font:inherit;display:flex;flex-direction:column;gap:2px}
+.hopen .ht{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hopen .hl{color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hopen small{color:var(--mute);font-size:12px}
+.hdel{background:none;border:0;color:var(--mute);cursor:pointer;padding:0 14px;font-size:13px}
+.hdel:hover{color:var(--down)}
+
+.item .amt.up{color:var(--up)}
+
+/* ===== Par compte ===== */
+.acc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.acc-bar select{height:42px;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:0 14px;font-weight:700;font-size:15px;max-width:100%;outline:none}
+.acc-bar select:focus{border-color:var(--accent)}
+.acc-meta{flex:1 1 100%;color:var(--mute);font-size:12.5px;order:5}
+.acc-bar #acValue{margin-left:auto}
+#p-account .toolbar{margin-bottom:6px}
+.acc-amt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.25}
+.acc-amt b{font-weight:650}.acc-amt b.in{color:var(--up)}
+.acc-amt small{color:var(--mute);font-size:11.5px;font-weight:600}
+.item.click.on .name{color:var(--accent);font-weight:750}
+@media(max-width:760px){.acc-bar select{flex:1 1 100%}.acc-bar .seg2{max-width:100%;overflow-x:auto}}

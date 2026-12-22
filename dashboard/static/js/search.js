@@ -8,6 +8,7 @@ import { chatToggle } from './chat.js';
 import { matches } from './logic.js';
 import { togglePrivate } from './privacy.js';
 import { openAdd } from './add.js';
+import { openShare } from './share.js';
 import { cycleTheme } from './theme.js';
 import { openHelp } from './keys.js';
 
@@ -16,6 +17,7 @@ let root = null, input, list, items = [], active = 0, seq = 0, timer = 0, opener
 const go = hash => () => { location.hash = hash; };
 const actions = [
   ['＋', 'Ajouter une dépense ou un revenu', () => openAdd()],
+  ['⎘', 'Copier ma situation pour une IA', () => openShare()],
   ['⟳', 'Actualiser les chiffres', () => $('refresh').click()],
   ['🙈', 'Masquer ou afficher les montants', togglePrivate],
   ['◐', 'Changer de thème (automatique, clair, sombre)', cycleTheme],

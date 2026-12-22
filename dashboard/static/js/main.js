@@ -1,5 +1,6 @@
 /* Entry point: router, loading, boot. */
 import { json } from './api.js';
+import { renderAccount } from './account.js';
 import { renderAssets } from './assets.js';
 import { renderBudget } from './budget.js';
 import { chatToggle } from './chat.js';
@@ -15,6 +16,7 @@ import { renderReview } from './review.js';
 import { all, hooks, memo, nav, offline, page, resetFilters, sel, setAll, setMonth, setOffline, setPage, setRange, setSel } from './state.js';
 import { renderTransactions } from './transactions.js';
 import './add.js';
+import './share.js';
 import './tabs.js';
 import './privacy.js';
 import './theme.js';
@@ -24,7 +26,7 @@ import './keys.js';
 import './search.js';
 
 function route(){
- const name=(location.hash.replace('#/','')||'overview'),was=page;setPage(PAGES[name]?name:'overview');
+ const name=(location.hash.replace('#/','').split('/')[0]||'overview'),was=page;setPage(PAGES[name]?name:'overview');
  // coming to Transactions from the menu starts clean; a link from another page brings its own filters
  if(page==='transactions'&&was!=='transactions'&&!nav.keep)resetFilters();
  nav.keep=false;
@@ -41,12 +43,13 @@ function route(){
 /* The tabs of the open section (none when it holds one page). */
 function renderSubnav(sec){
  const nav=$('subnav');nav.hidden=sec.pages.length<2;
- nav.replaceChildren(...sec.pages.map(([k,n])=>el('a',{href:'#/'+k,textContent:n,...(k===page?{'aria-current':'page'}:{})})));
+ nav.replaceChildren(...sec.pages.map(([k,n])=>el('a',{href:'#/'+k+(k==='account'&&page==='account'?location.hash.slice(9):''),textContent:n,...(k===page?{'aria-current':'page'}:{})})));
 }
 
 function renderPage(){
  if(page==='overview')renderOverview();
  else if(page==='assets')renderAssets();
+ else if(page==='account')renderAccount();
  else if(page==='budget')renderBudget();
  else if(page==='transactions')renderTransactions();
  else if(page==='invest')renderInvest();
@@ -71,7 +74,7 @@ async function load(refresh,keep){
  const was=keep&&all?all.months[sel].month:null;
  if(!keep)$('err').style.display='none';
  document.body.classList.add('loading');
- if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null;memo.plan=null}
+ if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null;memo.plan=null;memo.accounts=null;memo.account={}}
  setOffline(false);
  try{
   setAll(await json(`/api/data?months=24${refresh?'&refresh=1':''}`));

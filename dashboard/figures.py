@@ -21,6 +21,25 @@ def by_category(kind: str, start: str, end: str, ids: list[str]) -> dict[str, fl
     return {name: abs(v) for name, v in rows.items() if v}
 
 
+def split_refunds(income: dict[str, float], expenses: dict[str, float]):
+    """Takes the money given back out of the income: each refund is deducted from the spending of
+    its own category, what is left (a refund with no spending of that category this month, or the
+    generic "Remboursements") is returned apart, to be deducted from the total spending.
+    Returns (income, net expenses, refunds by category, unmatched amount)."""
+    income, expenses, refunds, other = dict(income), dict(expenses), {}, 0.0
+    for cat in [c for c in income if firefly.is_refund(c)]:
+        amount = refunds[cat] = income.pop(cat)
+        taken = min(amount, expenses.get(cat, 0.0))
+        if taken:
+            left = firefly.money(expenses[cat] - taken)
+            if left > 0:
+                expenses[cat] = left
+            else:
+                del expenses[cat]
+        other += amount - taken
+    return income, expenses, refunds, firefly.money(other)
+
+
 def net_worth_at(date: str) -> dict:
     groups = {"courant": 0.0, "epargne": 0.0, "investissements": 0.0, "dettes": 0.0}
     accounts = []
@@ -39,7 +58,7 @@ def net_worth_at(date: str) -> dict:
             else:
                 group = "courant"
             groups[group] += balance
-            accounts.append({"name": name, "group": group, "balance": balance})
+            accounts.append({"id": a["id"], "name": name, "group": group, "balance": balance})
     groups = {g: firefly.money(v) for g, v in groups.items()}
     return {**groups, "total": firefly.money(sum(groups.values())), "accounts": accounts}
 
@@ -48,8 +67,8 @@ def month_figures(year: int, month: int, everyday: list[str], investments: list[
     start, end = firefly.month_bounds(year, month)
     today = dt.date.today()
     end_date = min(today, dt.date.fromisoformat(end))
-    expenses = by_category("expense", start, end, everyday)
-    income = by_category("income", start, end, everyday)
+    income, expenses, refunds, other = split_refunds(by_category("income", start, end, everyday),
+                                                     by_category("expense", start, end, everyday))
     market = firefly.money(sum(float(r["difference"]) for kind in ("income", "expense")
                        for r in insight(f"{kind}/total", start, end, investments)))
     return {
@@ -57,7 +76,10 @@ def month_figures(year: int, month: int, everyday: list[str], investments: list[
         "expenses": expenses,
         "income": income,
         "earned": firefly.money(sum(income.values())),
-        "spent": firefly.money(sum(expenses.values())),
+        # net of every refund: the ones matched to a category are already off `expenses`
+        "spent": firefly.money(sum(expenses.values()) - other),
+        "refunds": refunds,
+        "refunds_other": other,
         "market": market,
         "net_worth": net_worth_at(end_date.isoformat()),
     }
@@ -101,16 +123,20 @@ def expense_tree(month: str) -> dict:
     names = {a["id"]: a["attributes"]["name"] for a in firefly.api_all("/accounts", {"type": "asset"})}
     everyday = {i for i, n in names.items() if not n.startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))}
     # Widened by a day and checked below, so the bounds are inclusive whatever the operators do.
-    query = (f"type:withdrawal date_after:{dt.date.fromisoformat(start) - dt.timedelta(days=1)} "
+    query = (f"date_after:{dt.date.fromisoformat(start) - dt.timedelta(days=1)} "
              f"date_before:{dt.date.fromisoformat(end) + dt.timedelta(days=1)}")
     tree: dict[str, dict[str, float]] = {}
+    refunds: dict[str, float] = {}
     page = 1
     while True:
         body = firefly.api("/search/transactions", {"query": query, "limit": 200, "page": page})
         for group in body["data"]:
             for t in group["attributes"]["transactions"]:
-                if (t["source_id"] not in everyday or t["category_name"] == "Valorisation"
-                        or not start <= t["date"][:10] <= end):
+                if t["category_name"] == "Valorisation" or not start <= t["date"][:10] <= end:
+                    continue
+                if t["type"] == "deposit" and t["destination_id"] in everyday and firefly.is_refund(t["category_name"]):
+                    refunds[t["category_name"]] = refunds.get(t["category_name"], 0) + float(t["amount"])
+                if t["type"] != "withdrawal" or t["source_id"] not in everyday:
                     continue
                 budget = t["budget_name"] or "Sans budget"
                 category = t["category_name"] or firefly.UNCATEGORISED
@@ -119,7 +145,13 @@ def expense_tree(month: str) -> dict:
         if page >= body["meta"]["pagination"]["total_pages"]:
             break
         page += 1
-    return {b: {c: firefly.money(v) for c, v in cats.items()} for b, cats in tree.items()}
+    # a refund comes off its category, in the budget where that category weighs most
+    for cat, amount in refunds.items():
+        for cats in sorted((c for c in tree.values() if cat in c), key=lambda c: -c[cat]):
+            taken = min(amount, cats[cat])
+            cats[cat] -= taken
+            amount -= taken
+    return {b: {c: firefly.money(v) for c, v in cats.items() if v > 0.005} for b, cats in tree.items()}
 
 
 def month_budgets(month: str) -> list[dict]:

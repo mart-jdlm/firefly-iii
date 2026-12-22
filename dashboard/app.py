@@ -8,7 +8,7 @@ localhost) lists the Host names accepted, against DNS rebinding.
 
 The code is split by subject: `firefly` (API access, shared helpers), `figures` (monthly figures),
 `transactions` (search, categorising, quick add, alerts), `invest` (PEA, Yahoo Finance), `goals`
-(goals and piggy banks), `trip` (trip budget), `reviews` (monthly reviews), `ttlcache`. This file holds the HTTP server.
+(goals and piggy banks), `trip` (trip budget), `summary` (the text to paste into an AI), `reviews` (monthly reviews), `ttlcache`. This file holds the HTTP server.
 """
 
 import base64
@@ -25,13 +25,16 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import accounts
 import figures
 import firefly
 import goals
 import invest
 import manage
+import owntransfers
 import plan
 import reviews
+import summary
 import transactions
 import trip
 import ttlcache
@@ -281,6 +284,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, json.dumps(ttlcache.cached("alerts", transactions.alerts_data)).encode(), "application/json")
             if url.path == "/api/taxonomy":
                 return self.reply(200, json.dumps(ttlcache.cached("taxonomy", transactions.taxonomy)).encode(), "application/json")
+            if url.path == "/api/summary":
+                parts = param(url, "parts", ",".join(summary.DEFAULT)).split(",")
+                return self.reply(200, json.dumps(summary.build(parts)).encode(), "application/json")
+            if url.path == "/api/accounts":
+                return self.reply(200, json.dumps(ttlcache.cached("accounts", accounts.accounts_list)).encode(), "application/json")
+            if url.path == "/api/account":
+                account = param(url, "id")
+                if not account.isdigit():
+                    raise BadRequest("Compte inconnu")
+                return self.reply(200, json.dumps(ttlcache.cached(f"account{account}", lambda: accounts.account_data(account))).encode(), "application/json")
             if url.path == "/api/bills":
                 return self.reply(200, json.dumps(ttlcache.cached("bills", figures.bills_data)).encode(), "application/json")
             if url.path == "/api/goals":
@@ -342,7 +355,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, b"bad request", "text/plain")
         piggy = {"create": goals.create_piggy, "update": goals.update_piggy, "move": goals.move_piggy, "delete": goals.delete_piggy}
         routes = {"/api/piggy": (piggy, ("goals", "alerts", "trip", "taxonomy", "plan")), "/api/plan": (plan.ACTIONS, ("plan",)), "/api/trip": ({a: getattr(trip, f) for a, f in trip.ACTIONS.items()}, lambda name: None if name in trip.FIREFLY_WRITES else ("trip",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion, **manage.ACTIONS["/api/transaction"]}, None),
-                  "/api/budget": (manage.ACTIONS["/api/budget"], None), "/api/value": (manage.ACTIONS["/api/value"], None), "/api/bill": (manage.ACTIONS["/api/bill"], None)}
+                  "/api/budget": (manage.ACTIONS["/api/budget"], None), "/api/value": (manage.ACTIONS["/api/value"], None), "/api/bill": (manage.ACTIONS["/api/bill"], None),
+                  "/api/own-transfers": ({"run": owntransfers.run}, None)}
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 4000:

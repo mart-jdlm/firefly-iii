@@ -27,7 +27,7 @@ os.environ.setdefault("FIREFLY_TOKEN", "test-token")
 os.environ["DASHBOARD_ALLOWED_HOSTS"] = "cairn.test"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import app  # noqa: E402
-import figures, firefly, goals, invest, manage, plan, reviews, transactions, trip, ttlcache  # noqa: E402
+import accounts, figures, firefly, goals, invest, manage, owntransfers, plan, reviews, summary, transactions, trip, ttlcache  # noqa: E402
 
 TODAY = datetime.date(2026, 11, 17)
 
@@ -52,7 +52,7 @@ FAKE_DT = types.SimpleNamespace(date=FakeDate, datetime=datetime.datetime, timed
 def fake_dt():
     """Every module reads the date through its own `dt`: today is TODAY in all of them."""
     with contextlib.ExitStack() as stack:
-        for module in (app, figures, firefly, goals, invest, plan, reviews, transactions, trip, ttlcache):
+        for module in (accounts, app, figures, firefly, goals, invest, plan, reviews, transactions, trip, ttlcache):
             if hasattr(module, "dt"):
                 stack.enter_context(mock.patch.object(module, "dt", FAKE_DT))
         yield
@@ -159,6 +159,43 @@ class LineHistoryTests(unittest.TestCase):
             self.assertEqual(invest.line_history("CW8.PA", "1m")["prices"], [[recent, 2.0]])
         with mock.patch.object(invest, "read_positions", return_value=self.LINES), mock.patch.object(invest, "yahoo_history", return_value=None), self.assertRaises(ValueError):
             invest.line_history("CW8.PA", "1m")
+
+
+class OwnTransferTests(unittest.TestCase):
+    ASSETS = {"1": "Compte de dépot", "2": "Livret A", "16": "Compte de dépot - Boursobank"}
+
+    def tx(self, j, kind, amount, desc, src="99", dst="98", date="2026-12-07"):
+        return {"group": str(j), "journal": str(j), "type": kind, "date": date, "amount": float(amount), "description": desc,
+                "source_id": src, "source": self.ASSETS.get(src, "x"), "destination_id": dst, "destination": self.ASSETS.get(dst, "x")}
+
+    def test_moves_with_the_unsynced_savings_account_become_transfers(self):
+        rows = [self.tx(1, "deposit", 130, "VIREMENT EN VOTRE FAVEUR Ultra Trail Oisan M.       JOUBE Ultra Trail Oisan", dst="1"),
+                self.tx(2, "deposit", 100, "VIREMENT EN VOTRE FAVEUR Week end Paris Axelle M.       J Week end Paris Axelle", dst="1"),
+                self.tx(3, "deposit", 660, "VIREMENT EN VOTRE FAVEUR Billets d'avion, Japon M. Billets d'avion, Japon", dst="1"),
+                self.tx(4, "withdrawal", 500, "VIREMENT EMIS WEB M. JOUBERT DE LA MOT Epargne Epargne Japon", src="1"),
+                self.tx(5, "withdrawal", 100, "VIREMENT EMIS WEB M. JOUBERT DE LA MOTTE M", src="1"),
+                # left alone: a parent's transfer, a friend paying back, a payout, a friend's name after M.
+                self.tx(6, "deposit", 327, "VIREMENT EN VOTRE FAVEUR DE M.       JOUBERT DE LA MOTTE", dst="1"),
+                self.tx(7, "deposit", 35, "VIREMENT EN VOTRE FAVEUR VIR INST de MLE AXELLE PATHIOT HotelParis HotelParis", dst="1"),
+                self.tx(8, "deposit", 23, "VIREMENT EN VOTRE FAVEUR PayPal (Europe) Sarl et CIE SCA BlaBlaCar 1194455669", dst="1"),
+                self.tx(9, "deposit", 40, "VIREMENT EN VOTRE FAVEUR Resto M.       DUPONT Resto", dst="1")]
+        steps = owntransfers.plan(rows, self.ASSETS)
+        self.assertEqual([(s["journal"], s["action"], s["source_id"], s["destination_id"]) for s in steps],
+                         [("1", "convert", "2", "1"), ("2", "convert", "2", "1"), ("3", "convert", "2", "1"),
+                          ("4", "convert", "1", "2"), ("5", "convert", "1", "2")])
+
+    def test_a_move_between_two_synced_banks_is_kept_once(self):
+        out = self.tx(10, "withdrawal", 100, "VIREMENT EMIS VIR INST vers Martin Joubert de", src="1", date="2026-12-07")
+        back = self.tx(11, "deposit", 100, "VIR INST M. JOUBERT DE LA MOTTE M", dst="16", date="2026-12-08")
+        other = self.tx(12, "withdrawal", 100, "VIREMENT EMIS VIR INST vers Eloise Defaye Cinema", src="1")
+        steps = owntransfers.plan([out, back, other], self.ASSETS)
+        self.assertEqual([(s["journal"], s["action"]) for s in steps], [("10", "convert"), ("11", "delete")])
+        self.assertEqual((steps[0]["source_id"], steps[0]["destination_id"]), ("1", "16"))
+        # one half already made a transfer by hand: the other one is a duplicate
+        move = self.tx(13, "transfer", 100, "VIR INST M. JOUBERT DE LA MOTTE M", src="1", dst="16", date="2026-12-07")
+        late = self.tx(14, "withdrawal", 100, "VIREMENT EMIS VIR INST vers Martin Joubert de", src="1", date="2026-12-07")
+        far = self.tx(15, "withdrawal", 100, "VIREMENT EMIS VIR INST vers Martin Joubert de", src="1", date="2026-12-20")
+        self.assertEqual([(s["journal"], s["action"]) for s in owntransfers.plan([move, late, far], self.ASSETS)], [("14", "delete")])
 
 
 class ApiLayerTests(unittest.TestCase):
@@ -469,6 +506,38 @@ class FigureTests(unittest.TestCase):
             got = figures.by_category("expense", "2026-10-01", "2026-10-31", ["1"])
         self.assertEqual(got, {"Courses": 120.5, firefly.UNCATEGORISED: 30.0})
 
+    def test_refunds_come_off_spending_not_income(self):
+        income = {"Salaire": 1300.0, "Voyages": 43.0, "Voiture": 150.0, "Remboursements": 35.0, firefly.UNCATEGORISED: 10.0}
+        expenses = {"Voyages": 200.0, "Voiture": 100.0, "Courses": 80.0}
+        inc, exp, refunds, other = figures.split_refunds(income, expenses)
+        self.assertEqual(inc, {"Salaire": 1300.0, firefly.UNCATEGORISED: 10.0})
+        self.assertEqual(exp, {"Voyages": 157.0, "Courses": 80.0}, "a category fully paid back disappears")
+        self.assertEqual(refunds, {"Voyages": 43.0, "Voiture": 150.0, "Remboursements": 35.0})
+        self.assertEqual(other, 85.0, "50 € more than the Voiture spending, plus the generic refunds")
+
+    def test_month_figures_spent_is_net_of_every_refund(self):
+        rows = {"expense/category": [{"name": "Voyages", "difference": "-200"}], "expense/no-category": [],
+                "income/category": [{"name": "Salaire", "difference": "1000"}, {"name": "Voyages", "difference": "40"},
+                                    {"name": "Remboursements", "difference": "25"}], "income/no-category": [],
+                "income/total": [], "expense/total": []}
+        nw = {"courant": 0, "epargne": 0, "investissements": 0, "dettes": 0, "total": 0, "accounts": []}
+        with mock.patch.object(figures, "insight", lambda path, start, end, ids: rows[path]), \
+             mock.patch.object(figures, "net_worth_at", lambda date: nw):
+            m = figures.month_figures(2026, 11, ["1"], [])
+        self.assertEqual((m["earned"], m["spent"], m["expenses"], m["refunds_other"]), (1000.0, 135.0, {"Voyages": 160.0}, 25.0))
+
+    def test_expense_tree_takes_refunds_off_their_category(self):
+        def tx(kind, amount, cat, src="1", dst="9"):
+            return {"transaction_journal_id": amount, "date": "2026-11-05T00:00:00+01:00", "type": kind, "amount": str(amount),
+                    "category_name": cat, "budget_name": "Loisirs" if kind == "withdrawal" else None, "source_id": src, "destination_id": dst}
+        page = {"data": [{"id": "g", "attributes": {"transactions": [
+            tx("withdrawal", 120, "Voyages"), tx("withdrawal", 30, "Sorties"), tx("deposit", 50, "Voyages", "8", "1"),
+            tx("deposit", 30, "Sorties", "8", "1"), tx("deposit", 999, "Salaire", "8", "1"), tx("transfer", 70, None, "1", "2")]}}],
+            "meta": {"pagination": {"total_pages": 1}}}
+        with mock.patch.object(firefly, "api", lambda path, params=None: page), \
+             mock.patch.object(firefly, "api_all", router({"/accounts": [account("1", "Compte", 0), account("2", "Livret A", 0)]})):
+            self.assertEqual(figures.expense_tree("2026-11"), {"Loisirs": {"Voyages": 70.0}})
+
     def test_build_gives_the_net_worth_before_the_first_month(self):
         totals = iter([100, 150, 175])  # end of the extra month, then of each shown month
         nw = lambda date: {"courant": 0, "epargne": 0, "investissements": 0, "dettes": 0, "total": next(totals), "accounts": []}
@@ -546,7 +615,7 @@ class FigureTests(unittest.TestCase):
 
     def test_expense_tree_groups_by_budget_then_category(self):
         def t(cat, budget, amount, src="1"):
-            return {"date": "2026-10-10T00:00:00+01:00", "source_id": src, "category_name": cat, "budget_name": budget, "amount": amount}
+            return {"date": "2026-10-10T00:00:00+01:00", "type": "withdrawal", "source_id": src, "category_name": cat, "budget_name": budget, "amount": amount}
         body = {"data": [{"attributes": {"transactions": [t("Courses", "Vie courante", "10"), t("Courses", "Vie courante", "5.5"),
                                                           t("Cinéma", "Loisirs", "8"), t(None, None, "3"), t("Valorisation", None, "99"), t("X", "Y", "50", src="5")]}}],
                 "meta": {"pagination": {"total_pages": 1}}}
@@ -1525,6 +1594,37 @@ class HttpTests(unittest.TestCase):
 
 
 
+class SummaryTests(unittest.TestCase):
+    """The text to paste into an AI (summary.py)."""
+
+    def test_bank_labels_are_only_given_when_asked_for(self):
+        self.assertNotIn("operations", summary.DEFAULT)
+        fakes = {k: (lambda today, k=k: [f"contenu {k}"]) for k in summary.BUILDERS}
+        with mock.patch.dict(summary.BUILDERS, fakes):
+            text = summary.build(summary.DEFAULT)["text"]
+            self.assertIn("contenu comptes", text)
+            self.assertNotIn("contenu operations", text)
+            self.assertNotIn("contenu flux", summary.build(["comptes", "inconnu"])["text"])
+
+    def test_a_part_that_fails_does_not_lose_the_others(self):
+        def broken(today):
+            raise ValueError("Firefly III ne répond pas")
+        fakes = {"comptes": broken, "flux": lambda today: ["les flux"]}
+        with mock.patch.dict(summary.BUILDERS, fakes), contextlib.redirect_stdout(io.StringIO()):
+            text = summary.build(["comptes", "flux"])["text"]
+        self.assertIn("Indisponible", text)
+        self.assertIn("les flux", text)
+
+    def test_operations_are_signed_and_a_pipe_cannot_break_the_table(self):
+        rows = [{"date": "2026-11-02", "description": "CAFE | GARE", "category": None, "amount": 3.5, "type": "withdrawal"},
+                {"date": "2026-11-01", "description": "Salaire", "category": "Salaire", "amount": 1200.0, "type": "deposit"}]
+        ttlcache.cache.expire_all()
+        with mock.patch.object(ttlcache, "cached", lambda key, make: rows):
+            lines = summary.operations_part(TODAY)
+        self.assertIn("| 2026-11-02 | CAFE / GARE |  | -3,50 € |", lines)
+        self.assertIn("| 2026-11-01 | Salaire | Salaire | 1 200 € |", lines)
+
+
 class ManageTests(unittest.TestCase):
     """Transactions edited in full, budgets and their limits, bills (manage.py)."""
 
@@ -1608,3 +1708,34 @@ class ManageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccountTests(unittest.TestCase):
+    def split(self, journal, date, kind, amount, src, dst, src_name="A", dst_name="B"):
+        return {"transaction_journal_id": journal, "date": date + "T00:00:00+01:00", "type": kind, "amount": str(amount),
+                "source_id": src, "destination_id": dst, "source_name": src_name, "destination_name": dst_name,
+                "description": "x", "source_type": "Asset account", "destination_type": "Expense account", "category_name": None,
+                "budget_name": None, "notes": None, "bill_name": None, "tags": []}
+
+    def test_balance_is_walked_back_from_the_current_one(self):
+        attrs = {"name": "Compte", "type": "asset", "account_role": "defaultAsset", "current_balance": "100",
+                 "opening_balance_date": "2026-01-01T00:00:00+01:00", "opening_balance": "0"}
+        groups = [{"id": "g1", "attributes": {"transactions": [self.split("2", str(TODAY), "withdrawal", 30, "1", "9")]}},
+                  {"id": "g2", "attributes": {"transactions": [self.split("1", str(TODAY - datetime.timedelta(days=2)), "deposit", 50, "8", "1")]}}]
+
+        def api(path, params=None):
+            if path == "/accounts/1":
+                return {"data": {"attributes": attrs}}
+            return {"data": groups, "meta": {"pagination": {"total_pages": 1}}}
+        with fake_dt(), mock.patch.object(firefly, "api", api):
+            d = accounts.account_data("1")
+        self.assertEqual([t["signed"] for t in d["transactions"]], [-30, 50])
+        self.assertEqual([t["balance"] for t in d["transactions"]], [100, 130])
+        self.assertEqual(d["daily"][-1], [str(TODAY), 100])
+        self.assertEqual(d["daily"][-2][1], 130)
+        self.assertEqual(d["daily"][-4][1], 80)  # before the deposit
+        self.assertEqual(d["start"], "2026-01-01")
+
+    def test_rejects_an_id_that_is_not_a_number(self):
+        with self.assertRaises(ValueError):
+            accounts.account_data("1/../2")

@@ -316,3 +316,50 @@ export function normalizeLayout(saved, ids) {
   const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i) : [];
   return { order: [...order, ...ids.filter(id => !order.includes(id))], hidden };
 }
+
+/* Account page: what one account did from `from` (YYYY-MM-DD) on. `data` is /api/account.
+   Transfers count as entries or exits of this account; the key of a transfer is the other account.
+   `label` tidies a bank wording, to group the payments to a payee Firefly does not know. */
+export const UNKNOWN_PARTY = /^\(.*\)$/;
+export function accountKey(t) {
+  if (t.type === 'transfer') return (t.signed < 0 ? 'Vers ' : 'Depuis ') + t.other;
+  if (t.type === 'opening balance') return 'Solde initial';
+  return t.category || 'Sans catégorie';
+}
+export function accountStats(data, from, label = s => s) {
+  const rows = data.transactions.filter(t => t.date >= from);
+  const daily = data.daily.filter(([d], i, l) => d >= from || (l[i + 1] && l[i + 1][0] >= from));
+  const start = daily.length ? daily[0][1] : data.balance;
+  let lo = daily[0] || ['', data.balance], hi = lo, sum = 0;
+  daily.forEach(p => { if (p[1] < lo[1]) lo = p; if (p[1] > hi[1]) hi = p; sum += p[1]; });
+  const months = {}, inBy = {}, outBy = {}, payees = {};
+  for (const t of rows) {
+    const m = t.date.slice(0, 7), r = (months[m] = months[m] || { month: m, in: 0, out: 0, count: 0 });
+    r.count++;
+    if (t.signed >= 0) r.in += t.signed; else r.out -= t.signed;
+    const by = t.signed >= 0 ? inBy : outBy, k = accountKey(t);
+    by[k] = (by[k] || 0) + Math.abs(t.signed);
+    if (t.signed < 0 && t.type === 'withdrawal') {
+      const p = UNKNOWN_PARTY.test(t.other || '') ? null : t.other;
+      const key = p || label(t.description);
+      const e = (payees[key] = payees[key] || { name: key, raw: !p, total: 0, count: 0, last: t.date });
+      e.total -= t.signed; e.count++; if (t.date > e.last) e.last = t.date;
+    }
+  }
+  // every month of the span, the quiet ones too, so the chart keeps its time scale
+  const last = (daily.length ? daily[daily.length - 1][0] : from).slice(0, 7);
+  for (let [y, m] = from.slice(0, 7).split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` <= last; m === 12 ? (y++, m = 1) : m++) {
+    const k = `${y}-${String(m).padStart(2, '0')}`;
+    months[k] = months[k] || { month: k, in: 0, out: 0, count: 0 };
+  }
+  const sorted = o => Object.entries(o).map(([name, total]) => ({ name, total: Math.round(total * 100) / 100 })).sort((a, b) => b.total - a.total);
+  const total = k => Math.round(rows.reduce((a, t) => a + (k === 'in' ? Math.max(t.signed, 0) : Math.max(-t.signed, 0)), 0) * 100) / 100;
+  return {
+    rows, daily, start, end: data.balance, change: Math.round((data.balance - start) * 100) / 100,
+    in: total('in'), out: total('out'), low: lo, high: hi, mean: daily.length ? sum / daily.length : data.balance,
+    months: Object.values(months).sort((a, b) => a.month.localeCompare(b.month)),
+    inBy: sorted(inBy), outBy: sorted(outBy),
+    payees: Object.values(payees).sort((a, b) => b.total - a.total),
+    big: [...rows].sort((a, b) => Math.abs(b.signed) - Math.abs(a.signed)).slice(0, 6),
+  };
+}

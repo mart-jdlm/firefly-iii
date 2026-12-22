@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterTransactions, txKind, normalizeLayout, cumulativeSpend, dividendOutlook, diversify, lineGain, sortPositions, billCost, buildCsv, computeAlerts, computeInsights, extraAlerts, matches, periodRange, project, simulate, twr, xirr, runway, sortBills, yoyRows } from '../../static/js/logic.js';
+import { filterTransactions, txKind, normalizeLayout, cumulativeSpend, dividendOutlook, diversify, lineGain, sortPositions, billCost, buildCsv, computeAlerts, computeInsights, extraAlerts, matches, periodRange, project, simulate, twr, xirr, runway, sortBills, yoyRows, accountStats, accountKey } from '../../static/js/logic.js';
 
 const plain = s => s.replace(/[  ]/g, ' ');
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
@@ -412,4 +412,22 @@ test('filterTransactions: type, category and budget, with "none" for the missing
   assert.deepEqual(names(filterTransactions(TX, F({ bud: '__none__', type: 'expense' }), '__none__')), ['Loyer']);
   assert.deepEqual(names(filterTransactions(TX, F({ cat: 'Logement' }), '__none__')), ['Loyer']);
   assert.equal(filterTransactions(TX, F(), '__none__').length, 4);
+});
+
+test('accountStats sums entries and exits from a date, keys transfers by the other account', () => {
+  const data = { balance: 100, daily: [['2026-01-31', 50], ['2026-02-01', 50], ['2026-02-02', 150], ['2026-02-03', 100]], transactions: [
+    { date: '2026-02-03', type: 'withdrawal', signed: -50, other: '(unknown destination)', description: 'CB SHOP 03/02', category: 'Courses' },
+    { date: '2026-02-02', type: 'transfer', signed: 100, other: 'Livret A', description: 'Virement', category: null },
+    { date: '2026-01-20', type: 'deposit', signed: 999, other: 'Employeur', description: 'Salaire', category: 'Salaire' }] };
+  const s = accountStats(data, '2026-02-01', d => d.replace(/ \d\d\/\d\d$/, ''));
+  assert.equal(s.rows.length, 2);
+  assert.equal(s.in, 100); assert.equal(s.out, 50);
+  assert.equal(s.start, 50); assert.equal(s.change, 50);
+  assert.deepEqual(s.inBy, [{ name: 'Depuis Livret A', total: 100 }]);
+  assert.deepEqual(s.outBy, [{ name: 'Courses', total: 50 }]);
+  assert.equal(s.payees[0].name, 'CB SHOP');
+  assert.deepEqual(s.high, ['2026-02-02', 150]);
+  assert.equal(s.months.length, 1);
+  assert.equal(accountStats(data, '2025-12-15').months.length, 3);
+  assert.equal(accountKey({ type: 'transfer', signed: -5, other: 'PEA' }), 'Vers PEA');
 });

@@ -163,6 +163,19 @@ def insight_total(kind: str, start: str, end: str, account_ids: list[str] | None
     return money(sum(float(r["difference"]) for r in insight(f"{kind}/total", start, end, account_ids)))
 
 
+# Same rule as the dashboard (dashboard/firefly.py): deposits in these categories, or in none, are
+# income; a deposit in any other category is money given back and comes off the spending.
+INCOME_CATEGORIES = {"Salaire", "Aide familiale", "Ventes", "Intérêts", "Primes", "Bourse", "Allocations", "Revenus"}
+
+
+def earned_and_spent(start: str, end: str) -> tuple[float, float, float]:
+    """(income, spending as a negative number, refunds) with the refunds moved from income to spending."""
+    refunds = sum(float(r["difference"]) for r in insight("income/category", start, end)
+                  if r["name"] not in INCOME_CATEGORIES)
+    earned = insight_total("income", start, end) - refunds
+    return money(earned), money(insight_total("expense", start, end) + refunds), money(refunds)
+
+
 @mcp.tool(annotations=READ_ONLY)
 def accounts() -> list[dict]:
     """Asset and liability accounts with their current balance and role."""
@@ -351,16 +364,19 @@ def projection(
 
 @mcp.tool(annotations=READ_ONLY)
 def summary(start: str | None = None, end: str | None = None) -> dict:
-    """Total income, spending and savings over a period (everyday accounts only)."""
+    """Total income, spending and savings over a period (everyday accounts only). Refunds (deposits
+    in a spending category or in "Remboursements") are not income: they are taken off `spent` and
+    given apart in `refunds`."""
     start, end = period(start, end)
-    earned = insight_total("income", start, end)
-    spent = insight_total("expense", start, end)
-    return {"start": start, "end": end, "earned": earned, "spent": spent, "saved": money(earned + spent)}
+    earned, spent, refunds = earned_and_spent(start, end)
+    return {"start": start, "end": end, "earned": earned, "spent": spent, "refunds": refunds, "saved": money(earned + spent)}
 
 
 @mcp.tool(annotations=READ_ONLY)
 def by_category(start: str | None = None, end: str | None = None, kind: str = "expense") -> dict:
-    """Spending (kind="expense") or income (kind="income") per category over a period, largest first."""
+    """Spending (kind="expense") or income (kind="income") per category over a period, largest first.
+    Income per category includes refunds (any category but Salaire, Aide familiale, Ventes...):
+    those are money given back, not income."""
     if kind not in ("expense", "income"):
         raise ToolError('kind must be "expense" or "income"')
     start, end = period(start, end)
@@ -374,7 +390,7 @@ def by_category(start: str | None = None, end: str | None = None, kind: str = "e
 
 @mcp.tool(annotations=READ_ONLY)
 def monthly_history(months: int = 12) -> list[dict]:
-    """Income, spending and savings for each of the last `months` months, the current one included."""
+    """Income, spending (net of refunds) and savings for each of the last `months` months, the current one included."""
     today = dt.date.today()
     result = []
     for back in range(months - 1, -1, -1):
@@ -382,9 +398,8 @@ def monthly_history(months: int = 12) -> list[dict]:
         month += 1
         start = dt.date(year, month, 1).isoformat()
         end = dt.date(year, month, calendar.monthrange(year, month)[1]).isoformat()
-        earned = insight_total("income", start, end)
-        spent = insight_total("expense", start, end)
-        result.append({"month": start[:7], "earned": earned, "spent": spent, "saved": money(earned + spent)})
+        earned, spent, refunds = earned_and_spent(start, end)
+        result.append({"month": start[:7], "earned": earned, "spent": spent, "refunds": refunds, "saved": money(earned + spent)})
     return result
 
 

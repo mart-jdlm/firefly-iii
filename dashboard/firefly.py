@@ -24,6 +24,16 @@ INVESTMENT_PREFIXES = (INVESTMENT_PREFIX, LIFE_PREFIX)
 
 UNCATEGORISED = "(sans catégorie)"
 
+# Deposits in these categories (or with no category) are income. A deposit in any other category
+# is money given back (a friend paying their share, a BlaBlaCar passenger, a shop refund): it is
+# taken off the spending of the same category instead, and from "Remboursements" off the total.
+INCOME_CATEGORIES = {"Salaire", "Aide familiale", "Ventes", "Intérêts", "Primes", "Bourse", "Allocations", "Revenus"}
+REFUND_CATEGORY = "Remboursements"
+
+
+def is_refund(category: str | None) -> bool:
+    return bool(category) and category != UNCATEGORISED and category not in INCOME_CATEGORIES
+
 
 def api(path: str, params: dict | list | None = None):
     url = f"{FIREFLY_URL}/api/v1{path}"

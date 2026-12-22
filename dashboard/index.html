@@ -33,6 +33,7 @@
    <div class="ttl"><h1 id="pageTitle">Accueil</h1><p id="pageSub"></p></div>
    <div class="nav" id="monthnav" hidden><button class="icon" id="prev" aria-label="Mois précédent">‹</button><b id="selLabel"></b><button class="icon" id="next" aria-label="Mois suivant">›</button></div>
    <button class="icon add" id="addBtn" style="margin-left:auto" title="Ajouter une dépense (n)" aria-label="Ajouter une transaction" aria-keyshortcuts="n"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+   <button class="icon" id="aiBtn" title="Copier ma situation pour une IA" aria-label="Copier ma situation pour une IA"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="12" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.500 3h-6A2.500 2.500 0 0 0 4 5.500v8A2.500 2.500 0 0 0 6 16"/></svg></button>
    <button class="icon" id="privBtn" aria-pressed="false" title="Masquer les montants" aria-label="Masquer les montants"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
    <button class="icon" id="searchBtn" title="Rechercher (Ctrl+K)" aria-label="Rechercher" aria-keyshortcuts="Control+K"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
    <button class="icon" id="refresh" title="Actualiser" aria-label="Actualiser">↻</button>
@@ -79,6 +80,45 @@
     <div id="aClasses"></div>
    </section>
 
+   <!-- Patrimoine · Par compte -->
+   <section class="page" id="p-account" hidden>
+    <div class="card mb acc-bar">
+     <select id="acSel" aria-label="Compte"></select>
+     <div class="seg2" id="acSpan" role="group" aria-label="Période">
+      <button type="button" data-m="3" aria-pressed="false">3 mois</button><button type="button" data-m="6" aria-pressed="false">6 mois</button><button type="button" data-m="12" aria-pressed="true">1 an</button><button type="button" data-m="24" aria-pressed="false">2 ans</button><button type="button" data-m="36" aria-pressed="false">3 ans</button>
+     </div>
+     <span class="acc-meta" id="acMeta"></span>
+     <button class="btn small" id="acValue" type="button" hidden>Mettre à jour la valeur</button>
+    </div>
+    <div class="tiles">
+     <div class="card tile"><div class="tag">Solde</div><div class="kpi" id="acBal">—</div><span class="pill" id="acBalD">&nbsp;</span></div>
+     <div class="card tile"><div class="tag"><span class="dot" style="background:var(--up)"></span>Entrées</div><div class="kpi" id="acIn">—</div><span class="pill" id="acInD">&nbsp;</span></div>
+     <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span>Sorties</div><div class="kpi" id="acOut">—</div><span class="pill" id="acOutD">&nbsp;</span></div>
+    </div>
+    <section class="card mb"><h3>Évolution du solde</h3><p class="note" id="acBalNote">&nbsp;</p>
+     <div class="chart"><canvas id="cAcBal" role="img" aria-label="Solde du compte jour par jour"></canvas></div></section>
+    <section class="card mb"><h3>Entrées et sorties par mois</h3><p class="note" id="acFlowNote">&nbsp;</p>
+     <div class="chart"><canvas id="cAcFlow" role="img" aria-label="Entrées et sorties du compte chaque mois"></canvas></div>
+     <div class="legend"><span><i style="background:var(--up)"></i>Entrées</span><span><i style="background:var(--c2)"></i>Sorties</span><span><i style="background:var(--fg)"></i>Variation du solde</span></div></section>
+    <div class="two">
+     <section class="card"><h3>Sorties par catégorie</h3><p class="note">Virements vers vos autres comptes compris</p><div class="list" id="acOutBy"></div></section>
+     <section class="card"><h3>Entrées par origine</h3><p class="note">Virements depuis vos autres comptes compris</p><div class="list" id="acInBy"></div></section>
+    </div>
+    <div class="two">
+     <section class="card"><h3>Principaux destinataires</h3><div class="list" id="acPayees"></div></section>
+     <section class="card"><h3>Plus grosses opérations</h3><div class="list" id="acBig"></div></section>
+    </div>
+    <section class="card mb"><div class="card-head"><h3>Opérations</h3><span class="note" id="acTxNote"></span></div>
+     <div class="toolbar">
+      <input id="acQ" type="search" placeholder="Rechercher dans ce compte…" autocomplete="off">
+      <div class="seg2" id="acType" role="group" aria-label="Sens">
+       <button type="button" data-t="all" aria-pressed="true">Tout</button><button type="button" data-t="in" aria-pressed="false">Entrées</button><button type="button" data-t="out" aria-pressed="false">Sorties</button>
+      </div>
+      <button class="btn small" id="acReset" type="button" hidden>Effacer</button>
+     </div>
+     <div id="acList"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></section>
+   </section>
+
    <!-- Budget -->
    <section class="page" id="p-budget" hidden>
     <div class="tiles">
@@ -115,6 +155,7 @@
     <div class="card mb">
      <div class="toolbar">
       <input id="q" type="search" placeholder="Rechercher une transaction…" autocomplete="off">
+      <button class="btn" id="txMore" type="button" aria-expanded="false">Filtres</button>
       <select id="fper" aria-label="Période"></select>
       <span class="dates" id="fdates" hidden><input id="fFrom" type="date" aria-label="Du"><span>au</span><input id="fTo" type="date" aria-label="Au"></span>
       <select id="fcat" aria-label="Catégorie"></select>
@@ -341,7 +382,7 @@
 <button class="fab" id="chatOpen" aria-label="Ouvrir l'assistant" title="Assistant"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Assistant</span></button>
 <aside class="chat" id="chat" hidden aria-label="Assistant">
  <header><div><b>Assistant</b><small>Questions sur les finances</small></div>
-  <div><button class="icon" id="chatNew" title="Nouvelle conversation" aria-label="Nouvelle conversation">+</button><button class="icon" id="chatClose" aria-label="Fermer">✕</button></div></header>
+  <div><button class="icon" id="chatHist" title="Conversations précédentes" aria-label="Conversations précédentes"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button><button class="icon" id="chatNew" title="Nouvelle conversation" aria-label="Nouvelle conversation">+</button><button class="icon" id="chatClose" aria-label="Fermer">✕</button></div></header>
  <div class="msgs" id="msgs"></div>
  <form id="chatForm"><textarea id="chatQ" rows="1" placeholder="Question…" autocomplete="off"></textarea><button id="chatSend" aria-label="Envoyer">↑</button></form>
 </aside>

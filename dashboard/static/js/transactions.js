@@ -32,6 +32,9 @@ export async function renderTransactions(){
  $('prev').disabled=sel===0;$('next').disabled=sel===all.months.length-1;
  syncPeriod();
  $('txReset').hidden=!filtering();
+ // on a phone the filters are folded: the button says how many are set
+ const set=[txf.period!=='month',txf.cat,txf.bud,txf.type!=='all'].filter(Boolean).length;
+ $('txMore').textContent=set?`Filtres (${set})`:'Filtres';
  const sp=span();
  let data=sp?memo.tx[sp.key]:[];
  if(!data){$('txList').replaceChildren(...skel(5));
@@ -86,6 +89,8 @@ function exportCsv(){
 }
 
 $('txCsv').onclick=exportCsv;
+
+$('txMore').onclick=()=>$('txMore').setAttribute('aria-expanded',String($('txMore').parentElement.classList.toggle('open')));
 
 let typing=0;
 $('q').addEventListener('input',e=>{txf.q=e.target.value;clearTimeout(typing);typing=setTimeout(renderTransactions,120)});

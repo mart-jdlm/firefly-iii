@@ -51,6 +51,13 @@ export function renderBudget(){
   row.onclick=()=>gotoCategory(n);rowsEl.push(row);
   const bar=el('div',{className:'sub'},[el('span')]);bar.firstChild.style.cssText=`width:${v/max*100}%;background:${color(i)}`;rowsEl.push(bar);
  });
+ // money given back is not income: it is shown here, already taken off the amounts above
+ const ref=Object.entries(r.refunds||{}).sort((a,b)=>b[1]-a[1]);
+ if(ref.length){
+  rowsEl.push(el('div',{className:'sep',textContent:`Remboursements déduits · ${eur(ref.reduce((a,[,v])=>a+v,0))}`}));
+  ref.forEach(([n,v])=>{const row=el('div',{className:'item click',title:'Voir les transactions'},[el('span',{className:'dot'}),el('span',{className:'name',textContent:n}),el('span',{className:'vs'}),el('span',{className:'amt up',textContent:'−'+eur(v)})]);
+   row.onclick=()=>gotoCategory(n);rowsEl.push(row)});
+ }
  $('spendRows').replaceChildren(...(rowsEl.length?rowsEl:[el('div',{className:'empty',textContent:'Aucune dépense ce mois-ci'})]));
  const inc=Object.entries(r.income).sort((a,b)=>b[1]-a[1]),imax=inc.length?inc[0][1]:1,ir=[];
  inc.forEach(([n,v])=>{const dot=el('span',{className:'dot'});dot.style.background=css('--up');
@@ -100,6 +107,8 @@ async function renderSankey(r){
  const NS='http://www.w3.org/2000/svg',mk2=(t,a={},txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;return e};
  const incomeEntries=Object.entries(r.income).sort((a,b)=>b[1]-a[1]);
  const groups=Object.entries(tree).map(([g,cats])=>({name:g,cats:Object.entries(cats).sort((a,b)=>b[1]-a[1]),total:Object.values(cats).reduce((a,b)=>a+b,0)})).filter(g=>g.total>0).sort((a,b)=>b.total-a.total);
+ // refunds matched to a category are already off the tree; the others feed the flow like income
+ if(r.refunds_other>0)incomeEntries.push(['Remboursements reçus',r.refunds_other]);
  const spent=groups.reduce((a,g)=>a+g.total,0),earned=incomeEntries.reduce((a,[,v])=>a+v,0);
  if(!spent&&!earned){svg.replaceChildren(mk2('text',{x:340,y:120,'text-anchor':'middle',class:'m'},'Aucune donnée ce mois-ci'));svg.setAttribute('viewBox','0 0 680 240');return}
  const gap=earned-spent,saving=Math.max(gap,0),deficit=Math.max(-gap,0),total=Math.max(earned,spent)||1;

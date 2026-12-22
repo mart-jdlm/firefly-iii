@@ -1,7 +1,7 @@
 /* Cairn service worker: the app shell works offline, and the last figures are kept to be shown
    (with a banner) when the server cannot be reached. Set CACHE_API to false to keep no figures
    on the device. The assistant (/chat) and every write are never touched. */
-const SHELL = 'cairn-shell-v18', DATA = 'cairn-data-v1', CACHE_API = true;
+const SHELL = 'cairn-shell-v19', DATA = 'cairn-data-v1', CACHE_API = true;
 const PRECACHE = ['/', '/logo.svg', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png'];
 
 self.addEventListener('install', e => {
