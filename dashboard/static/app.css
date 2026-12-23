@@ -778,6 +778,9 @@ body.priv .ai-preview{filter:blur(6px)}
  /* fingers: bigger targets, and 16px fields so iOS does not zoom */
  .btn.small{min-height:36px}
  .seg2 button,.ranges button{min-height:34px}
+ /* small text buttons keep their look, with a finger-sized area around it */
+ .bud .row b .edit-pen{min-width:40px;min-height:40px;margin:-10px 0}
+ .linkbtn{min-height:36px;margin-top:0}
  input:not([type=checkbox]):not([type=range]),select,textarea{font-size:16px!important}
  .md-box .big-in input{font-size:26px!important}
 
