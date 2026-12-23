@@ -104,6 +104,9 @@ def build(months: int) -> dict:
         # borrowed from family counts negatively.
         row["saved"] = firefly.money(change - row["market"])
         row["saved_simple"] = firefly.money(row["earned"] - row["spent"])
+        # Part of `saved` that comes from family debts (negative: borrowed), so the page can say why
+        # it differs from income minus spending.
+        row["debts"] = firefly.money(row["net_worth"]["dettes"] - previous["net_worth"]["dettes"])
         result.append(row)
     return {
         "generated": dt.datetime.now().astimezone().isoformat(timespec="seconds"),

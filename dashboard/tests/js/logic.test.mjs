@@ -431,3 +431,11 @@ test('accountStats sums entries and exits from a date, keys transfers by the oth
   assert.equal(accountStats(data, '2025-12-15').months.length, 3);
   assert.equal(accountKey({ type: 'transfer', signed: -5, other: 'PEA' }), 'Vers PEA');
 });
+
+test('saveGap explains savings that differ from income minus spending', async () => {
+  const { saveGap } = await import('../../static/js/logic.js');
+  assert.equal(saveGap({ saved: 100, saved_simple: 100.4, debts: 0 }), '');
+  assert.match(saveGap({ saved: 591.24, saved_simple: 1090.7, debts: -499.46 }), /argent emprunté/);
+  assert.doesNotMatch(saveGap({ saved: 591.24, saved_simple: 1090.7, debts: -499.46 }), /ajustements/);
+  assert.match(saveGap({ saved: 101.07, saved_simple: 100, debts: 0 }), /ajustements/);
+});

@@ -4,7 +4,7 @@ import { CATS, GCOL } from './consts.js';
 import { $, css, el, fail, mk, pill, skel } from './dom.js';
 import { avg, clean, eur, eur2, mlabel, sign } from './format.js';
 import { all, charts, gotoBudget, gotoCategory, gotoTransactions, isCurrent, memo, page, sel, setMonth, shown } from './state.js';
-import { cumulativeSpend, yoyRows } from './logic.js';
+import { cumulativeSpend, yoyRows, saveGap } from './logic.js';
 import { openBudget } from './manage.js';
 
 function renderFlow(){
@@ -29,6 +29,7 @@ export function renderBudget(){
  const vs=(v,k,low)=>{if(!prev.length||isCurrent(sel))return[isCurrent(sel)?'mois partiel':'',null];const d=v-avg(prev.map(p=>p[k]));return[`${sign(d)} vs moy. ${prev.length} mois`,low?d<=0:d>=0]};
  pill('dIncome',...vs(r.earned,'earned',false));pill('dSpend',...vs(r.spent,'spent',true));
  const[t,g]=vs(r.saved,'saved',false);pill('dSave',rate!==null&&!isCurrent(sel)?`${rate} % des revenus`:t,rate!==null&&!isCurrent(sel)?(r.saved>=0):g);
+ const why=saveGap(r);$('saveNote').hidden=!why;$('saveNote').textContent=why;
  renderFlow();renderSankey(r);renderBudgets(r.month);renderYoy(r);renderBig(r.month);renderPace(r.month);
 
  const entries=Object.entries(r.expenses).sort((a,b)=>b[1]-a[1]),total=entries.reduce((a,[,v])=>a+v,0);

@@ -91,6 +91,17 @@ export function extraAlerts(data) {
   return out;
 }
 
+/** Why a month's savings (net worth growth without the market) differ from income minus spending:
+ *  a sentence naming the parts of at least 1 €, or '' when they agree. */
+export function saveGap(m) {
+  const gap = m.saved - m.saved_simple, debts = m.debts || 0, other = gap - debts;
+  if (Math.abs(gap) < 1) return '';
+  const signed = v => (v < 0 ? '−' : '+') + eur(Math.abs(v));
+  const parts = [[debts, debts < 0 ? 'argent emprunté (dettes)' : 'dettes remboursées'], [other, 'soldes initiaux et ajustements']]
+    .filter(([v]) => Math.abs(v) >= 1).map(([v, name]) => `${signed(v)} ${name}`);
+  return `Épargne : revenus − dépenses = ${signed(m.saved_simple)}, puis ${parts.join(', ')}.`;
+}
+
 /** "À retenir": up to 5 [emoji, html] lines from the last complete month, the 3 before it and the
  *  next bill (`bills` may be null). */
 const de = m => (/^[aeiouhéèêô]/i.test(m) ? "d'" : 'de ') + m;
