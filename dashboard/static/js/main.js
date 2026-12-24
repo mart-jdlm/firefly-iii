@@ -74,7 +74,7 @@ async function load(refresh,keep){
  const was=keep&&all?all.months[sel].month:null;
  if(!keep)$('err').style.display='none';
  document.body.classList.add('loading');
- if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null;memo.plan=null;memo.accounts=null;memo.account={}}
+ if(refresh||keep){memo.tx={};memo.bud={};memo.flow={};memo.bills=null;memo.reviews=null;memo.review={};memo.alerts=null;memo.tax=null;memo.pea=null;memo.goals=null;memo.trip=null;memo.tripHistory=null;memo.plan=null;memo.accounts=null;memo.account={}}
  setOffline(false);
  try{
   setAll(await json(`/api/data?months=24${refresh?'&refresh=1':''}`));

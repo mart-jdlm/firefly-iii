@@ -1170,7 +1170,7 @@ def trip(trip_id: str | None = None) -> dict:
 
 
 TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "delete_envelope", "assign",
-                "exclude", "add_expense", "save_stay", "delete_stay", "envelope", "save_item", "delete_item"}
+                "exclude", "add_expense", "save_stay", "delete_stay", "envelope", "save_item", "delete_item", "attach"}
 
 
 @mcp.tool(annotations=WRITE)
@@ -1188,9 +1188,10 @@ def sync_bank() -> dict:
 
 
 @mcp.tool(annotations=WRITE)
-def create_trip(name: str, start: str, end: str, budget: float, piggy: str = "", piggy_account: str = "",
+def create_trip(name: str, start: str, end: str, budget: float = 0, piggy: str = "", piggy_account: str = "",
                 tag: str = "", envelopes: list[dict] | None = None, program: list[dict] | None = None) -> dict:
-    """Adds a new trip to the Voyage page, beside the existing ones (none is changed). start / end:
+    """Adds a new trip to the Voyage page, beside the existing ones (none is changed). A past trip can
+    be added to see what it cost: no budget needed, the expenses of its dates count. start / end:
     YYYY-MM-DD. piggy: an existing piggy bank, or a new name with piggy_account (an asset account)
     to create it with the budget as target. envelopes: [{name, budget, kind: "booking" | "onsite",
     categories, nights: true for accommodation}]. program: [{date, title, price}], the day by day
@@ -1274,6 +1275,8 @@ def trip_update(action: str, fields: dict | None = None) -> dict:
     - save_item: id (only to change one), date (a day of the trip), title, price (optional estimate):
       the day by day programme (`program` of the trip tool).
     - delete_item: id.
+    - attach: id, group (from search_transactions): puts a payment made outside the dates (a train
+      booked before, a friend paying back) in the trip, by giving it the trip's tag.
     - envelope: name, open (true: a booking envelope that still expects purchases; false: settled).
     """
     if action not in TRIP_ACTIONS:

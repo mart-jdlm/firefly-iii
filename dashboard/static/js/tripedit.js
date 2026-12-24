@@ -6,6 +6,7 @@ import { el } from './dom.js';
 import { clean, eur, eur2 } from './format.js';
 import { gotoTransactions, memo } from './state.js';
 import { close, dialog, isOpen, done, field, form, loading, select, taxonomy } from './dialog.js';
+import { toast } from './edit.js';
 import { postTrip } from './lodging.js';
 
 const UNSORTED = 'Non classé';
@@ -47,13 +48,16 @@ export async function openTrip(d, reload, fresh = false) {
   let asked = '';
   const showRoom = async () => {
     const date = asked = start.value;
+    const past = end.value < today();
+    budget.placeholder = past ? 'facultatif' : '3 000';
     if (!adding || !date) return;
+    if (past) { room.textContent = 'Voyage déjà fait : le budget est facultatif, la page calcule ce qu\'il a coûté.'; return; }
     try {
       const r = await json('/api/trip/room?start=' + date);
       if (date === asked) room.textContent = `À cette date : ${eur(r.easy)} sans toucher à ton épargne, ${eur(r.most)} au maximum (réserve de ${eur(r.reserve)} gardée).`;
     } catch { room.textContent = ''; }
   };
-  start.addEventListener('change', showRoom); showRoom();
+  start.addEventListener('change', showRoom); end.addEventListener('change', showRoom); showRoom();
 
   // the piggy bank: one of Firefly III's, or a new one
   const current = v ? v.piggy_name : '';
@@ -194,6 +198,35 @@ export async function openAddExpense(d, reload) {
     done('Dépense ajoutée', reload);
   }, 'Ajouter');
   amount.focus();
+}
+
+/* ---------- a payment already made: a train booked before, a friend paying back ---------- */
+
+export async function openAttach(d, reload) {
+  const box = dialog('Rattacher une dépense');
+  const shift = n => plus(d.start, n);
+  let list;
+  try { list = await json(`/api/transactions?start=${shift(-120)}&end=${plus(d.end, 30)}`); }
+  catch (e) { list = []; }
+  if (!isOpen()) return;
+  const have = new Set(d.rows.map(r => String(r.id)));
+  const all = list.filter(t => t.type !== 'transfer' && !have.has(String(t.id)));
+  const travel = t => /voyage|transport|voiture/i.test(t.category || '') || /sncf|airbnb|booking|hotel|hôtel|blablacar|ryanair|easyjet|air ?france|flixbus|ouigo|peage|péage/i.test(t.description);
+  const q = el('input', { type: 'search', placeholder: 'Chercher : train, airbnb, un montant…', 'aria-label': 'Chercher une dépense' });
+  const rows = el('div', { className: 'list' });
+  const show = () => {
+    const words = q.value.trim().toLowerCase().replace(',', '.');
+    const found = all.filter(t => words ? `${t.description} ${t.category || ''} ${t.amount}`.toLowerCase().includes(words) : travel(t)).slice(0, 40);
+    rows.replaceChildren(...(found.length ? found.map(t => el('button', { type: 'button', className: 'pick', onclick: async ev => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { await postTrip({ action: 'attach', id: t.id, group: t.group }); done('Ajoutée au voyage', reload); }
+      catch (x) { b.disabled = false; toast(x.message, true); }
+    } }, [el('span', {}, [clean(t.description), el('small', { textContent: `${day(t.date)} · ${t.category || 'sans catégorie'}` })]),
+      el('b', { textContent: (t.type === 'deposit' ? '+' : '') + eur2(t.amount) })])) : [el('div', { className: 'empty', textContent: words ? 'Rien trouvé' : 'Aucune dépense de transport ou de voyage repérée : cherche par libellé.' })]));
+  };
+  q.oninput = show;
+  form(box, [el('p', { className: 'note', textContent: 'Payée avant ou après les dates (train, hôtel, remboursement d\'un ami) : un toucher l\'ajoute au voyage.' }), q, rows], null, '', []);
+  show();
 }
 
 /* ---------- the programme ---------- */

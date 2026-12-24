@@ -145,16 +145,17 @@ def clean_trip(raw: dict) -> dict:
         start, end = dt.date.fromisoformat(str(raw["start"])), dt.date.fromisoformat(str(raw["end"]))
     except (KeyError, TypeError, ValueError):
         raise ValueError("Dates du voyage invalides (AAAA-MM-JJ)") from None
+    past = end < dt.date.today()  # a trip already over may have no budget: only its cost matters
     try:
-        budget = round(float(str(raw["budget"]).replace(",", ".").replace(" ", "")), 2)
-    except (KeyError, TypeError, ValueError):
+        budget = round(float(str(raw.get("budget") or (0 if past else "")).replace(",", ".").replace(" ", "")), 2)
+    except (TypeError, ValueError):
         raise ValueError("Budget invalide") from None
     name = " ".join(str(raw.get("name") or "Voyage").split())[:60]
     if end < start:
         raise ValueError("Le retour doit être après le départ")
     if (end - start).days + 1 > MAX_DAYS:
         raise ValueError(f"Un voyage dure {MAX_DAYS} jours au plus")
-    if not 0 < budget < 10_000_000 or budget != budget:
+    if not 0 <= budget < 10_000_000 or (budget == 0 and not past) or budget != budget:
         raise ValueError("Le budget doit être un montant positif")
     envelopes = []
     for e in raw.get("enveloppes") or []:
@@ -608,6 +609,30 @@ def trip_list(today: dt.date) -> list[dict]:
     return sorted(out, key=lambda t: (t["status"] == "after", t["start"]))
 
 
+def history() -> dict:
+    """Every trip already over (or under way), most recent first, with what it cost all told: to see
+    what trips add up to."""
+    today = dt.date.today()
+    out = []
+    for raw in load_all():
+        try:
+            cfg = clean_trip(raw)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if cfg["start"] > today:
+            continue
+        token = SELECTED.set(raw["id"])
+        try:
+            view = figures(cfg, trip_rows(cfg), today, read_plan(cfg))
+        finally:
+            SELECTED.reset(token)
+        days = (min(cfg["end"], today) - cfg["start"]).days + 1
+        out.append({"id": raw["id"], "name": cfg["name"], "start": cfg["start"].isoformat(), "end": cfg["end"].isoformat(),
+                    "days": days, "spent": view["spent"], "per_day": firefly.money(view["spent"] / days),
+                    "categories": view["categories"]})
+    return {"trips": sorted(out, key=lambda t: t["start"], reverse=True)}
+
+
 def trip_data(trip_id: str | None = None) -> dict:
     token = SELECTED.set(trip_id or None)
     try:
@@ -859,6 +884,31 @@ def exclude(body: dict) -> None:
     write_all(cfg, plan)
 
 
+def attach(body: dict) -> None:
+    """Puts a transaction already in Firefly III in the trip (a train paid weeks before, a friend
+    paying their share back): it gets the trip's tag."""
+    cfg = configured()
+    journal = int(body.get("id") or 0)
+    group = str(body.get("group") or "")
+    if not group.isdigit():
+        raise ValueError("Transaction introuvable")
+    current = next((t for t in firefly.api(f"/transactions/{group}")["data"]["attributes"]["transactions"]
+                    if int(t["transaction_journal_id"]) == journal), None)
+    if current is None:
+        raise ValueError("Transaction introuvable")
+    if current["type"] not in ("withdrawal", "deposit"):
+        raise ValueError("Un virement entre tes comptes n'est pas une dépense")
+    if not cfg["tag"]:
+        raise ValueError("Ce voyage n'a pas d'étiquette : enregistre-le d'abord")
+    tags = list(dict.fromkeys([*(current.get("tags") or []), cfg["tag"]]))
+    firefly.api_write("PUT", f"/transactions/{group}", {"apply_rules": False, "fire_webhooks": False,
+                                                       "transactions": [{"transaction_journal_id": str(journal), "tags": tags}]})
+    plan = read_plan(cfg)
+    if journal in plan["excluded"]:
+        plan["excluded"] = [i for i in plan["excluded"] if i != journal]
+        write_all(cfg, plan)
+
+
 def add_expense(body: dict) -> None:
     """Records an expense of the trip (cash, a payment the bank import will not bring), with the
     trip's tag and its envelope's."""
@@ -955,7 +1005,7 @@ ACTIONS = {"save_trip": "save_trip", "delete_trip": "delete_trip", "save_envelop
            "move_envelope": "move_envelope", "delete_envelope": "delete_envelope", "assign": "assign",
            "exclude": "exclude", "add_expense": "add_expense", "save_stay": "save_stay",
            "delete_stay": "delete_stay", "envelope": "set_envelope",
-           "save_item": "save_item", "delete_item": "delete_item"}
+           "save_item": "save_item", "delete_item": "delete_item", "attach": "attach"}
 
 def run(action: str, body: dict):
     """Does `action` on the trip named by body["trip"] (the default one without it)."""
@@ -967,4 +1017,4 @@ def run(action: str, body: dict):
 
 
 # these change Firefly III (tags, transactions, piggy banks): every cached figure is stale after them
-FIREFLY_WRITES = {"save_trip", "save_envelope", "assign", "add_expense"}
+FIREFLY_WRITES = {"save_trip", "save_envelope", "assign", "add_expense", "attach"}

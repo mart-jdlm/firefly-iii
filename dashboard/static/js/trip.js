@@ -8,7 +8,7 @@ import { clean, dlabel, eur, eur2 } from './format.js';
 import { charts, gotoTransactions, memo, page } from './state.js';
 import { postTrip, renderLodging } from './lodging.js';
 import { toast } from './edit.js';
-import { openAddExpense, openEnvelope, openItem, openExpense, openSave, openTrip } from './tripedit.js';
+import { openAddExpense, openAttach, openEnvelope, openItem, openExpense, openSave, openTrip } from './tripedit.js';
 
 const day = s => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(s + 'T12:00:00'));
 const longDay = s => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(s + 'T12:00:00'));
@@ -22,13 +22,17 @@ export async function renderTrip() {
   try { if (!d) { d = memo.trip = await json('/api/trip' + (memo.tripId ? '?id=' + memo.tripId : '')); memo.tripId = d.id || null; } } catch (e) { fail($('tMain'), 'Voyage indisponible : ' + e.message, renderTrip); return; }
   if (page !== 'trip') return;
   $('tConfig').hidden = d.configured; $('tMain').hidden = !d.configured;
-  renderTabs(d);
+  renderTabs(d); renderHistory(d);
   if (!d.configured) { $('tCreate').onclick = () => openTrip(null, reload); return; }
+  const over = d.status === 'after';
+  $('tLodge').hidden = over && !d.lodging.stays.length;
+  $('tProgRows').closest('.card').hidden = over && !d.program.length;
+  $('tEnvRows').closest('.card').hidden = over && !d.envelopes;
   renderHero(d); renderRoom(d); renderTiles(d); renderLodging(d, reload); renderProgram(d); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
 }
 
 /* after a write: the trip again from the server (its cache was dropped) */
-function reload() { memo.trip = null; renderTrip(); }
+function reload() { memo.trip = null; memo.tripHistory = null; renderTrip(); }
 
 /* one button per trip, and one to add another */
 function renderTabs(d) {
@@ -38,6 +42,33 @@ function renderTabs(d) {
   $('tTabs').replaceChildren(...d.trips.map(t => el('button', { type: 'button', className: 'trip-tab' + (t.status === 'after' ? ' past' : ''), 'aria-pressed': t.id === d.id, onclick: () => open(t.id) }, [
     el('b', { textContent: t.name }), el('small', { textContent: `${t.status === 'during' ? 'en cours' : t.status === 'after' ? 'terminé' : day(t.start)} · ${eur(t.budget)}` })])),
   el('button', { type: 'button', className: 'trip-tab add', onclick: () => openTrip(d, reload, true) }, [el('b', { textContent: '＋' }), el('small', { textContent: 'Nouveau voyage' })]));
+}
+
+/* every trip already made, and what they add up to */
+async function renderHistory(d) {
+  $('tHist').hidden = true;
+  if (!d.configured || !d.trips.some(t => t.status !== 'before')) return;
+  let h;
+  try { h = memo.tripHistory || (memo.tripHistory = await json('/api/trip/history')); } catch { return; }
+  if (page !== 'trip' || !h.trips.length) return;
+  const year = String(new Date().getFullYear()), mine = h.trips.filter(t => t.start.startsWith(year));
+  const sum = list => list.reduce((a, t) => a + t.spent, 0), days = h.trips.reduce((a, t) => a + t.days, 0);
+  const cats = {};
+  h.trips.forEach(t => t.categories.forEach(([n, v]) => { cats[n] = (cats[n] || 0) + v; }));
+  const ranked = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6), max = ranked.length ? ranked[0][1] : 1;
+  const rows = [el('p', { className: 'split-total' }, [el('b', { textContent: eur(sum(mine)) }), ` en ${year} · ${plural(mine.length, 'voyage')}`]),
+    el('p', { className: 'note', textContent: `${plural(h.trips.length, 'voyage')} suivi${h.trips.length > 1 ? 's' : ''} : ${eur(sum(h.trips))}, soit ${eur(sum(h.trips) / h.trips.length)} par voyage et ${eur(sum(h.trips) / days)} par jour.` })];
+  const list = [];
+  h.trips.forEach(t => list.push(el('div', { className: 'item click', tabIndex: 0, onclick: () => { memo.tripId = t.id; reload(); window.scrollTo(0, 0); } }, [
+    el('span', { className: 'name' }, [t.name, el('small', { textContent: `${day(t.start)} ${t.start.slice(0, 4)} · ${plural(t.days, 'jour')} · ${eur(t.per_day)} par jour` })]),
+    el('span', { className: 'amt', textContent: eur(t.spent) })])));
+  list.push(el('div', { className: 'sep', textContent: 'Où part l\'argent en voyage' }));
+  ranked.forEach(([n, v]) => {
+    list.push(el('div', { className: 'item' }, [el('span', { className: 'name', textContent: n }), el('span', { className: 'amt', textContent: eur(v) })]));
+    const bar = el('div', { className: 'sub' }, [el('span')]); bar.firstChild.style.cssText = `width:${Math.max(v, 0) / max * 100}%;background:var(--c2)`; list.push(bar);
+  });
+  $('tHistBody').replaceChildren(...rows, el('div', { className: 'list' }, list));
+  $('tHist').hidden = false;
 }
 
 /* before leaving: how much money can go into this trip, and whether its cost fits */
@@ -135,8 +166,8 @@ function renderHero(d) {
     sub = `${eur(d.today_spent)} dépensés aujourd'hui sur ${eur(d.today_allowance)} permis. `
       + (Math.abs(d.ahead) < 1 ? 'Pile dans le rythme prévu.' : d.ahead > 0 ? `${eur(d.ahead)} au-dessus du rythme prévu depuis le départ.` : `${eur(-d.ahead)} d'avance sur le rythme prévu.`);
   } else {
-    label = 'Coût du voyage'; big = eur(d.spent); tone = over ? 'down' : 'up';
-    sub = over ? `${eur(-d.remaining)} au-dessus du budget de ${eur(d.budget)}.` : `${eur(d.remaining)} sous le budget de ${eur(d.budget)}, soit ${eur(d.spent / d.days)} par jour.`;
+    label = 'Coût du voyage'; big = eur(d.spent); tone = !d.budget ? '' : over ? 'down' : 'up';
+    sub = !d.budget ? `Tout compris, soit ${eur(d.spent / d.days)} par jour.` : over ? `${eur(-d.remaining)} au-dessus du budget de ${eur(d.budget)}.` : `${eur(d.remaining)} sous le budget de ${eur(d.budget)}, soit ${eur(d.spent / d.days)} par jour.`;
   }
   $('tBigLabel').textContent = label;
   $('tBig').textContent = big; $('tBig').className = 'big' + (tone ? ' ' + tone : '');
@@ -151,7 +182,7 @@ function renderHero(d) {
     if (d.budget - d.forecast >= 1) parts.push(['Marge', d.budget - d.forecast, 'free']);
   } else {
     parts.push(['Réservations', Math.max(d.booked, 0), '--c4'], ['Sur place', Math.max(d.onsite, 0), '--c2'],
-      over ? ['Dépassement', -d.remaining, '--down'] : ['Reste', d.remaining, 'free']);
+      ...(!d.budget ? [] : [over ? ['Dépassement', -d.remaining, '--down'] : ['Reste', d.remaining, 'free']]));
   }
   const fill = c => (c === 'todo' || c === 'free' ? '' : `background:var(${c})`);
   $('tStack').replaceChildren(...parts.filter(p => p[1] > 0.5).map(([n, v, c]) => {
@@ -161,7 +192,7 @@ function renderHero(d) {
   $('tStackLeg').replaceChildren(...parts.map(([n, v, c]) => {
     const i = el('i', { className: c === 'todo' ? 'todo' : c === 'free' ? 'free' : '' }); if (fill(c)) i.style.cssText = fill(c);
     return el('span', {}, [i, n, el('b', { textContent: eur(v) })]);
-  }), el('span', { className: 'of', textContent: `sur ${eur(d.budget)} · ${Math.round(d.spent / d.budget * 100)} % dépensé` }));
+  }), el('span', { className: 'of', textContent: d.budget ? `sur ${eur(d.budget)} · ${Math.round(d.spent / d.budget * 100)} % dépensé` : '' }));
 }
 
 /* ---------- three tiles ---------- */
@@ -181,6 +212,7 @@ function renderTiles(d) {
     const avg = d.daily_spent / Math.max(d.day, 1);
     pill('tOnsiteN', `${eur(avg)} /jour pour ${eur(d.daily_budget)} prévus`, avg <= d.daily_budget + 0.5);
   }
+  $('tLeft').closest('.tile').hidden = !d.budget;
   $('tLeft').textContent = d.remaining < 0 ? '−' + eur(-d.remaining) : eur(d.remaining);
   pill('tLeftN', d.status === 'during' && d.projected ? `à ce rythme, ${eur(d.projected)} au total` : `sur ${eur(d.budget)}`,
     d.remaining < 0 ? false : d.status === 'during' ? (d.projected <= d.budget ? true : 'warn') : null);
@@ -314,6 +346,7 @@ function renderSide(d) {
 function renderRows(d) {
   $('tRowsNote').textContent = d.tag ? `Tout ce qui porte l'étiquette « ${d.tag} » (ou celle d'une enveloppe), plus les dépenses faites pendant le voyage.` : 'Les dépenses faites pendant le voyage.';
   $('tRowsAdd').onclick = () => openAddExpense(d, reload);
+  $('tRowsAttach').onclick = () => openAttach(d, reload);
   const row = (t, out) => el('div', { className: 'item click' + (out ? ' out' : ''), title: out ? 'Retirée du voyage' : 'Classer, retirer ou voir la dépense', onclick: () => openExpense(d, t, reload, out) }, [
     bubble(t.category || t.description),
     el('span', { className: 'name' }, [clean(t.description), el('small', { textContent: out ? `${day(t.date)} · exclue du voyage` : [t.booked ? day(t.date) : '', d.envelopes ? t.envelope : t.category, t.stay ? '🛏️ ' + t.stay : ''].filter(Boolean).join(' · ') })]),

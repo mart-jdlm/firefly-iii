@@ -934,6 +934,22 @@ class TripTests(unittest.TestCase):
                 trip.delete_item({"id": first})
                 self.assertEqual(trip.read_plan(trip.read_trip())["program"], [])
 
+    def test_a_past_trip_needs_no_budget_and_takes_a_payment_made_before(self):
+        past = {"name": "Vosges", "start": "2020-05-01", "end": "2020-05-03"}
+        self.assertEqual(trip.clean_trip(past)["budget"], 0)
+        with self.assertRaisesRegex(ValueError, "Budget"):
+            trip.clean_trip({**past, "start": "2999-05-01", "end": "2999-05-03"})
+        write = mock.Mock()
+        found = {"data": {"attributes": {"transactions": [{"transaction_journal_id": "5", "type": "withdrawal", "tags": ["x"]}]}}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(firefly, "api_write", write), \
+             mock.patch.object(firefly, "api", lambda path, params=None: found):
+            a, b, c = self.trip_files(d, {**past, "tag": "vosges"})
+            with a, b, c:
+                trip.attach({"id": 5, "group": "4"})
+                self.assertEqual(write.call_args[0][2]["transactions"][0]["tags"], ["x", "vosges"])
+                with self.assertRaisesRegex(ValueError, "introuvable"):
+                    trip.attach({"id": 9, "group": "4"})
+
     def trip_files(self, d, seed=None, plan=None):
         """The trip's files in `d`: the read-only seed, an older plan file, and where the page writes."""
         for name, content in (("seed.json", seed), ("plan.json", plan)):

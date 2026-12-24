@@ -308,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise BadRequest("Voyage inconnu")
                 value = ttlcache.cached(f"trip:{chosen}" if chosen else "trip", (lambda: trip.trip_data(chosen)) if chosen else trip.trip_data)
                 return self.reply(200, json.dumps(value).encode(), "application/json")
+            if url.path == "/api/trip/history":
+                return self.reply(200, json.dumps(ttlcache.cached("trip:history", trip.history)).encode(), "application/json")
             if url.path == "/api/trip/room":
                 start = param(url, "start")
                 try:
