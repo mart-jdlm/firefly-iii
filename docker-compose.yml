@@ -207,6 +207,8 @@ services:
       - TZ=Europe/Paris
       - FIREFLY_URL=http://app:8080
       - DASHBOARD_ALLOWED_HOSTS=${TS_HOST}
+      # "Mettre à jour" in the page: the same import as the daily job (dashboard/bank.py).
+      - AUTO_IMPORT_SECRET=${AUTO_IMPORT_SECRET}
     ports:
       - "127.0.0.1:8787:8787"
     volumes:
@@ -214,6 +216,7 @@ services:
       # the one place the dashboard writes to: the trip edited on the page (patrimoine/cairn/voyage.json)
       - ./patrimoine/cairn:/data
       - ./bilans:/bilans:ro
+      - importer_logs:/importer-logs:ro
 
 volumes:
   importer_logs:

@@ -27,6 +27,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import accounts
+import bank
 import figures
 import firefly
 import goals
@@ -295,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not account.isdigit():
                     raise BadRequest("Compte inconnu")
                 return self.reply(200, json.dumps(ttlcache.cached(f"account{account}", lambda: accounts.account_data(account))).encode(), "application/json")
+            if url.path == "/api/sync":
+                return self.reply(200, json.dumps(bank.status()).encode(), "application/json")
             if url.path == "/api/bills":
                 return self.reply(200, json.dumps(ttlcache.cached("bills", figures.bills_data)).encode(), "application/json")
             if url.path == "/api/goals":
@@ -368,7 +371,8 @@ class Handler(BaseHTTPRequestHandler):
         piggy = {"create": goals.create_piggy, "update": goals.update_piggy, "move": goals.move_piggy, "delete": goals.delete_piggy}
         routes = {"/api/piggy": (piggy, ("goals", "alerts", "trip", "taxonomy", "plan")), "/api/plan": (plan.ACTIONS, ("plan",)), "/api/trip": ({a: functools.partial(trip.run, a) for a in trip.ACTIONS}, lambda name: None if name in trip.FIREFLY_WRITES else ("trip",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion, **manage.ACTIONS["/api/transaction"]}, None),
                   "/api/budget": (manage.ACTIONS["/api/budget"], None), "/api/value": (manage.ACTIONS["/api/value"], None), "/api/bill": (manage.ACTIONS["/api/bill"], None),
-                  "/api/own-transfers": ({"run": owntransfers.run}, None)}
+                  "/api/own-transfers": ({"run": owntransfers.run}, None),
+                  "/api/sync": ({"start": bank.start}, ())}
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 4000:

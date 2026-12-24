@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1170,6 +1171,20 @@ def trip(trip_id: str | None = None) -> dict:
 
 TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "delete_envelope", "assign",
                 "exclude", "add_expense", "save_stay", "delete_stay", "envelope", "save_item", "delete_item"}
+
+
+@mcp.tool(annotations=WRITE)
+def sync_bank() -> dict:
+    """Fetches the latest transactions from the bank now (the daily import, on demand). Takes up to
+    a few minutes; if `running` is still true, say it goes on. The bank only gives booked operations,
+    and limits how often it can be read: call it only when the user asks."""
+    state = dashboard("/api/sync", {"action": "start"})
+    for _ in range(36):
+        if not state.get("running"):
+            break
+        time.sleep(5)
+        state = dashboard("/api/sync")
+    return state
 
 
 @mcp.tool(annotations=WRITE)

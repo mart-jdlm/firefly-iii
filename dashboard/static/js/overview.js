@@ -3,6 +3,7 @@ import { json } from './api.js';
 import { $, css, el, fail, mk, pill, glyph } from './dom.js';
 import { eur, eur2, mlabel, sign } from './format.js';
 import { NONE, all, charts, gotoTransactions, memo, page, range, setSel, shown } from './state.js';
+import { toast } from './edit.js';
 import { computeAlerts, computeInsights, extraAlerts, monthLeft } from './logic.js';
 
 function setHero(i){
@@ -27,7 +28,46 @@ export function renderOverview(){
    scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:7}},y:{display:false,grace:'10%'}},
    onHover:(e,els)=>{if(els.length)setHero(els[0].index)}}});
  $('cNw').onmouseleave=()=>{charts.cNw.setActiveElements([]);charts.cNw.update();setHero(rows.length-1)};
- renderLeft();renderInsights();renderAlerts();renderBills();
+ renderBank();renderLeft();renderInsights();renderAlerts();renderBills();
+}
+
+/* the bank: when it was last read, and a button to read it now */
+let bankTimer=null;
+const moment=iso=>new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
+
+function showBank(s){
+ $('bank').hidden=!s.available;
+ $('bankBtn').disabled=s.running;
+ $('bankBtn').textContent=s.running?'En cours…':'Mettre à jour';
+ $('bankNote').textContent=s.running?'Lecture de la banque, jusqu\'à quelques minutes'
+  :s.error&&s.at?`${moment(s.at)} : ${s.error}`
+  :s.ok&&s.at&&(!s.asked||new Date(s.asked)-new Date(s.at)<60000*15)?`${moment(s.at)} : ${s.new?`${s.new} nouvelle${s.new>1?'s':''} opération${s.new>1?'s':''}`:'rien de nouveau'}`
+  :s.asked?`Dernière lecture le ${moment(s.asked)}`:'Jamais lue';
+}
+
+/* asks until the import is over, then loads the new figures */
+function followBank(){
+ clearTimeout(bankTimer);
+ bankTimer=setTimeout(async()=>{
+  let s;
+  try{s=await json('/api/sync')}catch(e){followBank();return}
+  showBank(s);
+  if(s.running){followBank();return}
+  toast(s.error||(s.new?`${s.new} nouvelle${s.new>1?'s':''} opération${s.new>1?'s':''}`:'Aucune nouvelle opération'),!!s.error);
+  $('refresh').click();
+ },3000);
+}
+
+async function renderBank(){
+ $('bankBtn').onclick=async()=>{
+  try{
+   const r=await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'dashboard'},body:'{"action":"start"}'});
+   const s=await r.json();
+   if(!r.ok)throw new Error(s.error||'erreur '+r.status);
+   showBank(s);followBank();
+  }catch(e){toast(e.message,true)}
+ };
+ try{const s=await json('/api/sync');showBank(s);if(s.running)followBank()}catch(e){$('bank').hidden=true}
 }
 
 /* what is left to spend in this month's budgets */

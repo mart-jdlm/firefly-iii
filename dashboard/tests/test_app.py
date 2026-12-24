@@ -27,7 +27,7 @@ os.environ.setdefault("FIREFLY_TOKEN", "test-token")
 os.environ["DASHBOARD_ALLOWED_HOSTS"] = "cairn.test"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import app  # noqa: E402
-import accounts, figures, firefly, goals, invest, manage, owntransfers, plan, reviews, summary, transactions, trip, ttlcache  # noqa: E402
+import accounts, bank, figures, firefly, goals, invest, manage, owntransfers, plan, reviews, summary, transactions, trip, ttlcache  # noqa: E402
 
 TODAY = datetime.date(2026, 11, 17)
 
@@ -711,6 +711,29 @@ class GoalsTests(unittest.TestCase):
         apport = goals["Apport"]
         self.assertFalse(apport["editable"]); self.assertEqual(apport["balance"], 2000.0)
         self.assertGreater(apport["pace"], 0)                    # balance grew 1000 over the window
+
+
+class BankTests(unittest.TestCase):
+    def test_only_errors_written_during_the_run_count(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bank, "LOG_DIR", d):
+            path = os.path.join(d, "a.log")
+            with open(path, "w") as f:
+                f.write("x production.ERROR: old\n")
+            before = bank.mark()
+            with open(path, "a") as f:
+                f.write("x production.ERROR: Zero transactions\nx production.INFO: ok\nx production.ERROR: cURL error 28: timed out\n")
+            errors = bank.errors_since(before)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("n'a pas répondu", bank.explain(errors))
+
+    def test_a_second_request_waits(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bank, "STATE_FILE", os.path.join(d, "bank.json")), \
+             mock.patch.object(bank, "SECRET", "s"), mock.patch.object(bank, "LOG_DIR", d):
+            bank.write_state({"ok": True, "ended": time.time()})
+            with self.assertRaisesRegex(ValueError, "réessaie dans"):
+                bank.start()
+        with mock.patch.object(bank, "SECRET", ""), self.assertRaisesRegex(ValueError, "configurée"):
+            bank.start()
 
 
 class TripTests(unittest.TestCase):
