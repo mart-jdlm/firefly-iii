@@ -1230,6 +1230,48 @@ VIEWS = {
 }
 
 
+def account_summary(data: dict, months: int) -> dict:
+    """The Par compte page in figures: what one account did over the last `months` months, the
+    current one included. The raw answer is too long to read."""
+    today = dt.date.today()
+    year, month = divmod(today.year * 12 + today.month - months, 12)
+    since = max(dt.date(year, month + 1, 1).isoformat(), data["start"])
+    rows = [t for t in data["transactions"] if t["date"] >= since]
+    by_month: dict[str, dict[str, float]] = {}
+    sides: dict[str, dict[str, float]] = {"in": {}, "out": {}}
+    payees: dict[str, float] = {}
+    for t in rows:
+        side = "in" if t["signed"] >= 0 else "out"
+        amount = abs(t["signed"])
+        m = by_month.setdefault(t["date"][:7], {"in": 0.0, "out": 0.0})
+        m[side] = money(m[side] + amount)
+        if t["type"] == "transfer":
+            key = ("Depuis " if side == "in" else "Vers ") + (t["other"] or "")
+        else:
+            key = t["category"] or ("Solde initial" if t["type"] == "opening balance" else "Sans catégorie")
+        sides[side][key] = money(sides[side].get(key, 0) + amount)
+        if side == "out" and t["type"] == "withdrawal":
+            name = t["other"] if t["other"] and not t["other"].startswith("(") else t["description"]
+            payees[name] = money(payees.get(name, 0) + amount)
+    ranked = lambda d: dict(sorted(d.items(), key=lambda x: -x[1]))
+    return {"name": data["name"], "balance": data["balance"], "since": since,
+            "in": money(sum(sides["in"].values())), "out": money(sum(sides["out"].values())),
+            "months": dict(sorted(by_month.items())), "in_by": ranked(sides["in"]), "out_by": ranked(sides["out"]),
+            "top_payees": dict(list(ranked(payees).items())[:10]),
+            "largest": [{k: t[k] for k in ("date", "description", "signed", "category")}
+                        for t in sorted(rows, key=lambda t: -abs(t["signed"]))[:10]]}
+
+
+def account_view(name: str, months: int) -> dict | list:
+    listed = dashboard("/api/accounts")
+    if not name:
+        return listed
+    found = [a for a in listed if a["name"].lower() == name.lower()]
+    if not found:
+        raise ToolError(f"Unknown account; one of: {', '.join(a['name'] for a in listed)}")
+    return account_summary(dashboard(f"/api/account?id={found[0]['id']}"), months)
+
+
 @mcp.tool(annotations=READ_ONLY)
 def dashboard_view(view: str, month: str | None = None, months: int | None = None, start: str | None = None,
                    end: str | None = None, query: str | None = None, symbol: str | None = None,
@@ -1237,12 +1279,16 @@ def dashboard_view(view: str, month: str | None = None, months: int | None = Non
     """What a tab of the dashboard shows, with its own figures. view is one of: overview (months, 1
     to 24, default 12), budgets (month YYYY-MM), transactions (month, or start and end YYYY-MM-DD),
     flow (month), alerts, recurring, goals, plan (the Avenir strategy), pea, pea_history (symbol, span),
-    reviews, review (month), taxonomy, search (query), trip (same as the trip tool). Month defaults to the current one.
+    reviews, review (month), taxonomy, search (query), trip (same as the trip tool), account (the Par
+    compte page: query is the account name, months 1 to 36, default 12; without a name, the accounts).
+    Month defaults to the current one.
     """
     if view == "trip":
         return trip()
+    if view == "account":
+        return account_view(query or "", max(1, min(int(months or 12), 36)))
     if view not in VIEWS:
-        raise ToolError(f"Unknown view; one of: trip, {', '.join(VIEWS)}")
+        raise ToolError(f"Unknown view; one of: trip, account, {', '.join(VIEWS)}")
     params = {}
     if view == "overview":
         params["months"] = max(1, min(int(months or 12), 24))

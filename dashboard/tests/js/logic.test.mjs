@@ -448,3 +448,11 @@ test('txTotals and cumulativeSpend take refunds off the spending', async () => {
   assert.equal(txTotals(list.slice(1)).spent, 0);
   assert.deepEqual(cumulativeSpend(list, '2026-11', 4), [0, 100, 70, 70]);
 });
+
+test('monthLeft: overspending eats into the other budgets, bills of the month are only reported', async () => {
+  const { monthLeft } = await import('../../static/js/logic.js');
+  const b = [{ name: 'A', limit: 100, spent: 40 }, { name: 'B', limit: 50, spent: 80 }, { name: 'C', limit: null, spent: 9 }];
+  const m = monthLeft(b, [{ date: '2026-12-28', amount: 10 }, { date: '2027-01-05', amount: 99 }], new Date(2026, 11, 22, 12));
+  assert.deepEqual([m.left, m.days, m.perDay, m.due, m.rows.map(r => r.name)], [30, 10, 3, 10, ['B', 'A']]);
+  assert.equal(monthLeft([{ name: 'C', limit: null, spent: 9 }], [], new Date()), null);
+});

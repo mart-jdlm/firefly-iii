@@ -3,7 +3,7 @@ import { json } from './api.js';
 import { $, css, el, fail, mk, pill, glyph } from './dom.js';
 import { eur, eur2, mlabel, sign } from './format.js';
 import { NONE, all, charts, gotoTransactions, memo, page, range, setSel, shown } from './state.js';
-import { computeAlerts, computeInsights, extraAlerts } from './logic.js';
+import { computeAlerts, computeInsights, extraAlerts, monthLeft } from './logic.js';
 
 function setHero(i){
  const rows=shown(),r=rows[i],ref=rows[0].net_worth.total-rows[0].change;
@@ -27,7 +27,26 @@ export function renderOverview(){
    scales:{x:{grid:{display:false},border:{display:false},ticks:{color:css('--mute'),maxRotation:0,autoSkip:true,maxTicksLimit:7}},y:{display:false,grace:'10%'}},
    onHover:(e,els)=>{if(els.length)setHero(els[0].index)}}});
  $('cNw').onmouseleave=()=>{charts.cNw.setActiveElements([]);charts.cNw.update();setHero(rows.length-1)};
- renderInsights();renderAlerts();renderBills();
+ renderLeft();renderInsights();renderAlerts();renderBills();
+}
+
+/* what is left to spend in this month's budgets */
+async function renderLeft(){
+ const month=all.months[all.months.length-1].month;
+ let budgets,bills=null;
+ try{budgets=memo.bud[month]||(memo.bud[month]=await json('/api/budgets?month='+month))}catch(e){fail($('ovLeft'),'Budgets indisponibles',renderLeft);return}
+ try{bills=memo.bills||(memo.bills=await json('/api/bills'))}catch(e){}
+ if(page!=='overview')return;
+ const m=monthLeft(budgets,bills?.upcoming,new Date());
+ if(!m){$('ovLeft').replaceChildren(el('div',{className:'empty',textContent:'Aucun plafond de budget ce mois-ci'}));return}
+ const open=()=>{setSel(all.months.length-1);location.hash='#/budget'};
+ $('ovLeft').replaceChildren(
+  el('div',{className:'kpi'+(m.left<0?' down':''),textContent:m.left<0?`−${eur(-m.left)}`:eur(m.left)}),
+  el('p',{className:'note',textContent:(m.left<0?`Budgets dépassés au total : ${eur(m.spent)} dépensés sur ${eur(m.limit)} prévus.`
+    :`Soit ${eur(m.perDay)} par jour sur ${m.days} jour${m.days>1?'s':''}. ${eur(m.spent)} dépensés sur ${eur(m.limit)} prévus.`)
+    +(m.due?` Prélèvements encore à venir ce mois-ci : ${eur2(m.due)}.`:'')}),
+  el('div',{className:'list'},m.rows.map(r=>el('div',{className:'item click',tabIndex:0,role:'link',title:'Voir le budget',onclick:open,onkeydown:e=>{if(e.key==='Enter')open()}},[
+   el('span',{className:'name',textContent:r.name}),el('span',{className:'amt'+(r.left<0?' down':''),textContent:r.left<0?`dépassé de ${eur(-r.left)}`:`reste ${eur(r.left)}`})]))));
 }
 
 async function renderInsights(){

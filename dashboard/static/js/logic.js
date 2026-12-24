@@ -41,6 +41,23 @@ export function sortBills(bills, mode) {
   return [...bills].sort(by);
 }
 
+/** What is left in the current month's budgets. Only budgets with a limit count; `left` is the
+ *  limits minus what was spent in them, so an overspent budget eats into the others. `due` is
+ *  what is still to be debited this month (already meant to fit in a budget, so not subtracted
+ *  again). Null without any limit. */
+export function monthLeft(budgets, upcoming, now) {
+  const rows = (budgets || []).filter(b => b.limit).map(b => ({ name: b.name, limit: b.limit, spent: b.spent, left: b.limit - b.spent }));
+  if (!rows.length) return null;
+  const sum = k => Math.round(rows.reduce((a, r) => a + r[k], 0) * 100) / 100;
+  const day = now.getDate(), days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - day + 1;
+  const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+  const today = prefix + String(day).padStart(2, '0');
+  const due = (upcoming || []).filter(u => u.date.startsWith(prefix) && u.date >= today).reduce((a, u) => a + u.amount, 0);
+  const left = sum('left');
+  return { rows: rows.sort((a, b) => a.left - b.left), limit: sum('limit'), spent: sum('spent'), left, days,
+    perDay: left > 0 ? left / days : 0, due: Math.round(due * 100) / 100 };
+}
+
 /** Alerts of the overview as {items: [[emoji, tone, title, text]], budgetCount}. `budgets` is the
  *  current month's budgets and `bills` the upcoming payments (either may be null when unavailable). */
 export function computeAlerts({ budgets, bills, months, now }) {

@@ -836,3 +836,6 @@ body.priv .ai-preview{filter:blur(6px)}
 .acc-amt small{color:var(--mute);font-size:11.5px;font-weight:600}
 .item.click.on .name{color:var(--accent);font-weight:750}
 @media(max-width:760px){.acc-bar select{flex:1 1 100%}.acc-bar .seg2{max-width:100%;overflow-x:auto}}
+
+/* ===== Accueil : reste à dépenser ===== */
+#ovLeft .kpi{font-size:30px;font-weight:800;letter-spacing:-.03em;text-align:left;margin:6px 0 4px}#ovLeft .kpi.down,#ovLeft .amt.down{color:var(--down)}
