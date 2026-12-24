@@ -865,3 +865,5 @@ body.priv .ai-preview{filter:blur(6px)}
 .split-rows span{flex:1;min-width:0}.split-rows small{color:var(--mute)}.split-rows b{min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
 .split-acc{margin:12px 0}.split-head{display:flex;justify-content:space-between;gap:10px;font-size:14px}
 .pick{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.pick small{display:block;color:var(--mute);font-size:12px}.pick b{flex:none}
+
+.sheet input[type=search], input[aria-label="Chercher une dépense"]{width:100%;height:42px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;padding:0 12px;margin-bottom:8px;font-size:16px}
