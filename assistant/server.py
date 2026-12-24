@@ -435,10 +435,45 @@ def journals(group: dict) -> list[dict]:
     ]
 
 
+def budget_refunds(start: str, end: str) -> dict[str, float]:
+    """Money given back over the period, per budget: each refund comes off its category, in the
+    budget where that category weighs most (same rule as dashboard/figures.py)."""
+    everyday = set(everyday_account_ids())
+    query = (f"date_after:{dt.date.fromisoformat(start) - dt.timedelta(days=1)} "
+             f"date_before:{dt.date.fromisoformat(end) + dt.timedelta(days=1)}")
+    tree: dict[str, dict[str, float]] = {}
+    refunds: dict[str, float] = {}
+    page = 1
+    while True:
+        body = api("/search/transactions", [("query", query), ("limit", 200), ("page", page)])
+        for group in body["data"]:
+            for t in group["attributes"]["transactions"]:
+                cat = t["category_name"]
+                if cat == "Valorisation" or not start <= t["date"][:10] <= end:
+                    continue
+                if t["type"] == "deposit" and t["destination_id"] in everyday and cat and cat not in INCOME_CATEGORIES:
+                    refunds[cat] = refunds.get(cat, 0) + float(t["amount"])
+                elif t["type"] == "withdrawal" and t["source_id"] in everyday and t["budget_name"] and cat:
+                    cats = tree.setdefault(t["budget_name"], {})
+                    cats[cat] = cats.get(cat, 0) + float(t["amount"])
+        if page >= body["meta"]["pagination"]["total_pages"]:
+            break
+        page += 1
+    refunded: dict[str, float] = {}
+    for cat, amount in refunds.items():
+        for name, cats in sorted((x for x in tree.items() if cat in x[1]), key=lambda x: -x[1][cat]):
+            taken = min(amount, cats[cat])
+            refunded[name] = refunded.get(name, 0) + taken
+            amount -= taken
+    return {name: money(v) for name, v in refunded.items() if v > 0.005}
+
+
 @mcp.tool(annotations=READ_ONLY)
 def budgets(start: str | None = None, end: str | None = None) -> list[dict]:
-    """Each active budget with its amount and what was spent over a period."""
+    """Each active budget with its amount and what was spent over a period, net of refunds
+    (`spent` is negative; `refunded` is what was already taken off it)."""
     start, end = period(start, end)
+    refunded = budget_refunds(start, end)
     result = []
     for b in api_all("/budgets"):
         attr = b["attributes"]
@@ -448,11 +483,12 @@ def budgets(start: str | None = None, end: str | None = None) -> list[dict]:
         amount = sum(float(l["attributes"]["amount"]) for l in limits)
         # Everything spent in the budget over the period, including days no amount covers.
         spent_in = api(f"/budgets/{b['id']}", {"start": start, "end": end})["data"]["attributes"]["spent"]
-        spent = sum(float(s["sum"]) for s in spent_in)
+        spent = sum(float(s["sum"]) for s in spent_in) + refunded.get(attr["name"], 0)
         result.append({
             "name": attr["name"],
             "amount": money(amount),
             "spent": money(spent),
+            "refunded": refunded.get(attr["name"], 0),
             "left": money(amount + spent) if limits else None,
             "auto_budget": attr["auto_budget_type"] and f'{attr["auto_budget_amount"]} {attr["auto_budget_period"]}',
         })

@@ -95,7 +95,8 @@ async function renderBudgets(month){
   const left=b.limit?b.limit-b.spent:null;
   const card=el('div',{className:'bud click',title:'Voir les transactions',tabIndex:0,onclick:()=>gotoBudget(b.name),onkeydown:e=>{if(e.key==='Enter')gotoBudget(b.name)}},[
    el('div',{className:'row'},[el('b',{},[b.name,el('button',{className:'edit-pen',type:'button',title:'Modifier le budget','aria-label':'Modifier le budget '+b.name,textContent:'✎',onclick:e=>{e.stopPropagation();openBudget(b,month)}})]),el('span',{textContent:b.limit?`${eur(b.spent)} sur ${eur(b.limit)}`:eur(b.spent)+(b.limit===null?' · sans plafond':'')})]),
-   ...(b.limit?[track,el('div',{className:'left'+(left<0?' down':''),textContent:left>=0?`Reste ${eur(left)} · ${Math.round(pct)} % utilisé`:`Dépassé de ${eur(-left)}`})]:[])]);
+   ...(b.limit?[track,el('div',{className:'left'+(left<0?' down':''),textContent:left>=0?`Reste ${eur(left)} · ${Math.round(pct)} % utilisé`:`Dépassé de ${eur(-left)}`})]:[]),
+   ...(b.refunded?[el('div',{className:'left',textContent:`${eur(b.refunded)} de remboursements déduits`})]:[])]);
   return card;
  }):[el('div',{className:'empty',textContent:'Aucun budget ce mois-ci'})]));
 }

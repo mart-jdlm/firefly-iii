@@ -119,7 +119,13 @@ def build(months: int) -> dict:
 
 
 def expense_tree(month: str) -> dict:
-    """Spending of one month as {budget: {category: amount}}, from the withdrawals of everyday
+    return month_spending(month)[0]
+
+
+def month_spending(month: str) -> tuple[dict, dict[str, float]]:
+    """(tree, {budget: amount given back}).
+
+    Spending of one month as {budget: {category: amount}}, from the withdrawals of everyday
     accounts. Budgets are the coarse groups (Vie courante, Loisirs...), categories the detail."""
     year, mon = map(int, month.split("-"))
     start, end = firefly.month_bounds(year, mon)
@@ -149,17 +155,22 @@ def expense_tree(month: str) -> dict:
             break
         page += 1
     # a refund comes off its category, in the budget where that category weighs most
+    refunded: dict[str, float] = {}
     for cat, amount in refunds.items():
-        for cats in sorted((c for c in tree.values() if cat in c), key=lambda c: -c[cat]):
+        for budget, cats in sorted((x for x in tree.items() if cat in x[1]), key=lambda x: -x[1][cat]):
             taken = min(amount, cats[cat])
+            refunded[budget] = refunded.get(budget, 0) + taken
             cats[cat] -= taken
             amount -= taken
-    return {b: {c: firefly.money(v) for c, v in cats.items() if v > 0.005} for b, cats in tree.items()}
+    return ({b: {c: firefly.money(v) for c, v in cats.items() if v > 0.005} for b, cats in tree.items()},
+            {b: firefly.money(v) for b, v in refunded.items() if v > 0.005})
 
 
 def month_budgets(month: str) -> list[dict]:
     year, mon = map(int, month.split("-"))
     start, end = firefly.month_bounds(year, mon)
+
+    refunded = month_spending(month)[1]
 
     def one(b: dict) -> dict:
         limits = firefly.api(f"/budgets/{b['id']}/limits", {"start": start, "end": end})["data"]
@@ -168,8 +179,10 @@ def month_budgets(month: str) -> list[dict]:
                     firefly.api(f"/budgets/{b['id']}", {"start": start, "end": end})["data"]["attributes"]["spent"])
         a = b["attributes"]
         default = firefly.money(a.get("auto_budget_amount")) if a.get("auto_budget_type") in ("reset", "rollover") else None
+        # net of what was given back, like every other spending figure
+        back = refunded.get(a["name"], 0)
         return {"name": a["name"], "limit": firefly.money(amount) if limits else None,
-                "spent": firefly.money(-spent), "default": default}
+                "spent": firefly.money(-spent - back), "refunded": back, "default": default}
 
     active = [b for b in firefly.api_all("/budgets") if b["attributes"]["active"]]
     # Two calls per budget: run side by side rather than one after the other.

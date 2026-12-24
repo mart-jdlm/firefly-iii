@@ -538,6 +538,18 @@ class FigureTests(unittest.TestCase):
              mock.patch.object(firefly, "api_all", router({"/accounts": [account("1", "Compte", 0), account("2", "Livret A", 0)]})):
             self.assertEqual(figures.expense_tree("2026-11"), {"Loisirs": {"Voyages": 70.0}})
 
+    def test_month_spending_says_what_was_given_back_per_budget(self):
+        def tx(kind, amount, cat, src="1", dst="9"):
+            return {"transaction_journal_id": amount, "date": "2026-11-05T00:00:00+01:00", "type": kind, "amount": str(amount),
+                    "category_name": cat, "budget_name": "Loisirs" if kind == "withdrawal" else None, "source_id": src, "destination_id": dst}
+        page = {"data": [{"id": "g", "attributes": {"transactions": [
+            tx("withdrawal", 120, "Voyages"), tx("withdrawal", 30, "Sorties"), tx("deposit", 50, "Voyages", "8", "1"),
+            tx("deposit", 30, "Sorties", "8", "1"), tx("deposit", 999, "Salaire", "8", "1"), tx("transfer", 70, None, "1", "2")]}}],
+            "meta": {"pagination": {"total_pages": 1}}}
+        with mock.patch.object(firefly, "api", lambda path, params=None: page), \
+             mock.patch.object(firefly, "api_all", router({"/accounts": [account("1", "Compte", 0), account("2", "Livret A", 0)]})):
+            self.assertEqual(figures.month_spending("2026-11")[1], {"Loisirs": 80.0})
+
     def test_build_gives_the_net_worth_before_the_first_month(self):
         totals = iter([100, 150, 175])  # end of the extra month, then of each shown month
         nw = lambda date: {"courant": 0, "epargne": 0, "investissements": 0, "dettes": 0, "total": next(totals), "accounts": []}
@@ -564,9 +576,11 @@ class FigureTests(unittest.TestCase):
             if path.endswith("/limits"):
                 return {"data": [{"attributes": {"amount": "300"}}] if path == "/budgets/0/limits" else []}
             return {"data": {"attributes": {"spent": [{"sum": "-120.5"}]}}}
-        with mock.patch.object(firefly, "api_all", router({"/budgets": budgets})), mock.patch.object(firefly, "api", api):
+        with mock.patch.object(firefly, "api_all", router({"/budgets": budgets})), mock.patch.object(firefly, "api", api), \
+             mock.patch.object(figures, "month_spending", lambda month: ({}, {"Loisirs": 20.5})):
             out = figures.month_budgets("2026-11")
-        self.assertEqual(out, [{"name": "Vie", "limit": 300.0, "spent": 120.5, "default": None}, {"name": "Loisirs", "limit": None, "spent": 120.5, "default": None}])
+        self.assertEqual(out, [{"name": "Vie", "limit": 300.0, "spent": 120.5, "refunded": 0, "default": None},
+                               {"name": "Loisirs", "limit": None, "spent": 100.0, "refunded": 20.5, "default": None}])
 
     def test_bills_data(self):
         bills = [{"id": "3", "attributes": {"name": "Claude", "date": "2026-01-21T00:00:00+01:00", "active": True, "amount_min": "20", "amount_max": "25", "repeat_freq": "monthly",
