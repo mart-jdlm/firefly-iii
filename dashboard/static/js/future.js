@@ -185,10 +185,37 @@ const STATUS={reached:['Atteint ✓','up'],on_track:['Dans les temps','up'],late
 
 let editing=null;
 
+/* where the money is: everything at a glance, then account by account */
+const PIGGY_COLORS=['--c1','--c4','--c5','--c2','--c3','--c6'];
+function renderSplit(split){
+ $('gSplit').hidden=!split.length;
+ if(!split.length)return;
+ const names=[...new Set(split.flatMap(a=>a.piggies.map(p=>p.name)))];
+ const color=n=>PIGGY_COLORS[names.indexOf(n)%PIGGY_COLORS.length];
+ const FREE={savings:['Épargne libre','--up'],current:['Comptes courants','--c7'],investments:['Placements','--accent']};
+ const bar=parts=>{const b=el('div',{className:'bstack',role:'img'});
+  b.setAttribute('aria-label',parts.map(([n,v])=>`${n} ${eur(v)}`).join(', '));
+  b.replaceChildren(...parts.filter(p=>p[1]>0.5).map(([n,v,c,free])=>{const s=el('span',{title:`${n} : ${eur(v)}`,className:free?'open':''});s.style.cssText=`flex:${v};background-color:var(${c})`;return s}));return b};
+ const legend=(parts,total)=>el('div',{className:'split-rows'},parts.map(([n,v,c,free])=>{const dot=el('i',{className:free?'open':''});dot.style.backgroundColor=`var(${c})`;
+  return el('div',{},[dot,el('span',{textContent:n}),el('small',{textContent:total>0?Math.round(v/total*100)+' %':''}),el('b',{className:v<0?'down':'',textContent:(v<0?'−':'')+eur(Math.abs(v))})])}));
+ const total=split.reduce((a,x)=>a+x.balance,0),reserved=split.reduce((a,x)=>a+x.piggies.reduce((b,p)=>b+p.amount,0),0);
+ const all_=[...names.map(n=>[n,split.reduce((a,x)=>a+x.piggies.filter(p=>p.name===n).reduce((b,p)=>b+p.amount,0),0),color(n)]),
+  ...Object.entries(FREE).map(([k,[n,c]])=>[n,split.filter(x=>x.kind===k).reduce((a,x)=>a+Math.max(x.free,0),0),c,true]).filter(p=>p[1]>0.5)];
+ $('gSplitBody').replaceChildren(
+  el('p',{className:'split-total'},[el('b',{textContent:eur(total)}),` dont ${eur(reserved)} en tirelires`]),
+  bar(all_),legend(all_,total),
+  el('div',{className:'sep',textContent:'Compte par compte'}),
+  ...split.map(a=>{const parts=[...a.piggies.map(p=>[p.name,p.amount,color(p.name)]),...(Math.abs(a.free)>=0.5?[['Libre',a.free,FREE[a.kind][1],true]]:[])];
+   return el('div',{className:'split-acc'},[el('div',{className:'split-head'},[el('b',{textContent:a.name}),el('span',{textContent:eur(a.balance)})]),bar(parts),
+    ...(a.piggies.length?[legend(parts,a.balance)]:[]),
+    ...(a.free<=-1?[el('small',{className:'down',textContent:`Les tirelires dépassent le solde de ${eur(-a.free)}`})]:[])])}));
+}
+
 async function renderGoals(){
  let d=memo.goals;
  try{if(!d)d=memo.goals=await json('/api/goals')}catch(e){fail($('goals'),'Tirelires indisponibles',renderGoals);return}
  if(page!=='goals')return;
+ renderSplit(d.split||[]);
  try{if(!memo.plan)memo.plan=await json('/api/plan')}catch{}
  plan=memo.plan;
  if(page!=='goals')return;

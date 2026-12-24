@@ -855,3 +855,12 @@ body.priv .ai-preview{filter:blur(6px)}
 .room-verdict.up{color:var(--up)}.room-verdict.down{color:var(--down)}.room-verdict.warn{color:var(--c5)}
 .prog-day{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mute)}.prog-day .linkbtn{min-width:40px;font-size:18px}
 .bank{display:flex;align-items:center;justify-content:space-between;gap:12px}.bank[hidden]{display:none}.bank .name{display:flex;flex-direction:column}.bank small{color:var(--mute);font-size:12.5px}.bank .btn{flex:none}
+
+/* ===== Tirelires : où est mon argent ===== */
+.split-total{margin:6px 0 10px;color:var(--mute);font-size:13.5px}.split-total b{color:var(--fg);font-size:28px;font-weight:800;letter-spacing:-.03em}
+#gSplit .bstack{margin:6px 0 8px}
+#gSplit .bstack span.open,#gSplit .split-rows i.open{opacity:.4}
+.split-rows>div{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13.5px}
+.split-rows i{width:10px;height:10px;border-radius:3px;flex:none}
+.split-rows span{flex:1;min-width:0}.split-rows small{color:var(--mute)}.split-rows b{min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
+.split-acc{margin:12px 0}.split-head{display:flex;justify-content:space-between;gap:10px;font-size:14px}

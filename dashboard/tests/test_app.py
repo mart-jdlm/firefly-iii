@@ -666,6 +666,14 @@ class FigureTests(unittest.TestCase):
 
 
 class GoalsTests(unittest.TestCase):
+    def test_money_split_cuts_accounts_into_piggy_banks_and_free_money(self):
+        acc = lambda name, bal, role="defaultAsset": {"attributes": {"name": name, "current_balance": str(bal), "account_role": role, "active": True}}
+        piggy = lambda name, on, amount: {"attributes": {"name": name, "accounts": [{"name": on, "current_amount": str(amount)}]}}
+        got = goals.money_split([acc("Courant", 100), acc("Livret A", 500, "savingAsset"), acc("Dette papa", -20), acc("Vide", 0)],
+                                [piggy("Japon", "Livret A", 300), piggy("Urgence", "Livret A", 250)])
+        self.assertEqual([(a["name"], a["free"]) for a in got], [("Livret A", -50.0), ("Courant", 100.0)])
+        self.assertEqual([p["name"] for p in got[0]["piggies"]], ["Japon", "Urgence"])
+
     def piggy(self, id, name, current, target, deadline=None, account="Livret A"):
         return {"id": id, "attributes": {"name": name, "active": True, "current_amount": str(current), "target_amount": str(target),
                                          "target_date": deadline, "accounts": [{"name": account, "current_amount": str(current)}]}}

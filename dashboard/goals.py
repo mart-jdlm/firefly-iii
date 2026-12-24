@@ -47,6 +47,28 @@ def overbooked() -> list[dict]:
     return [{"account": n, "missing": -v} for n, v in sorted(free.items()) if v <= -1]
 
 
+def money_split(accounts: list[dict], piggies: list[dict]) -> list[dict]:
+    """Where the money is: each account that holds some (debts aside), cut into its piggy banks and
+    what is left free. A negative `free` means the piggy banks reserve more than the account has."""
+    out = []
+    for a in accounts:
+        attr = a["attributes"]
+        name, balance = attr["name"], firefly.money(attr["current_balance"])
+        if attr.get("active") is False or name.startswith(firefly.DEBT_PREFIX):
+            continue
+        held = [{"name": p["attributes"]["name"], "amount": firefly.money(x["current_amount"])}
+                for p in piggies for x in p["attributes"]["accounts"]
+                if x["name"] == name and float(x["current_amount"]) > 0]
+        if not held and balance < 0.5:
+            continue
+        kind = ("investments" if name.startswith(firefly.INVESTMENT_PREFIXES)
+                else "savings" if attr.get("account_role") == "savingAsset" else "current")
+        out.append({"name": name, "kind": kind, "balance": balance, "piggies": held,
+                    "free": firefly.money(balance - sum(h["amount"] for h in held))})
+    order = ["savings", "current", "investments"]
+    return sorted(out, key=lambda a: (order.index(a["kind"]), -a["balance"]))
+
+
 def goals_data() -> dict:
     """Savings goals: every active Firefly III piggy bank, plus the account goals of the goals file
     (read-only here; a goal of the file naming a piggy bank overrides its target and deadline)."""
@@ -115,7 +137,7 @@ def goals_data() -> dict:
         else:
             row["status"] = "late"
     choices = [{"name": n, "free": free[n]} for n in sorted(now) if not n.startswith((firefly.DEBT_PREFIX, *firefly.INVESTMENT_PREFIXES))]
-    return {"goals": rows, "accounts": choices}
+    return {"goals": rows, "accounts": choices, "split": money_split(accounts, piggies)}
 
 
 def find_piggy(name: str) -> dict:
