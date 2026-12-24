@@ -54,6 +54,9 @@ Personal finances of one person in France, from their Firefly III instance. Amou
   Before calling one, say exactly what will change (transaction or rule, field, old and new value;
   for apply_rule, the transactions preview_rule lists) and wait for the user's go-ahead.
   Never use them on transactions in category "Valorisation": cron/valuation.sh manages those.
+- You can create things: a trip (create_trip), an account (create_account), a category
+  (create_category), and through the other tools transactions, budgets, bills, piggy banks, goals
+  and rules. Ask for what is missing, say what will be created and wait for the go-ahead.
 - set_pea_position also changes the user's data (the PEA positions file): say the old and new
   quantity first and wait for the go-ahead. The valuation books the gap at its next daily run.
 - Piggy banks (tirelires) are Firefly III objects holding part of an account's money for a purpose (a trip, an emergency fund). piggy_bank_overview lists them with the money still free on each account,
@@ -81,7 +84,7 @@ Personal finances of one person in France, from their Firefly III instance. Amou
   bank, the envelopes (budget split: 🧳 bookings paid once, 📍 spending on the spot with a daily
   allowance), the nights and stays (accommodation), and the trip's expenses with their envelope.
   A transaction counts when it carries the trip's tag (or an envelope's), or is a withdrawal dated
-  within the trip. trip_update changes the trip, its envelopes, its stays, or files an expense in an
+  within the trip. Several trips live side by side: create_trip adds one; trip_update changes the trip, its envelopes, its stays, or files an expense in an
   envelope: say exactly what will change and wait for the go-ahead, then report what the page now shows."""
 
 mcp = MCPServer("firefly", instructions=INSTRUCTIONS)
@@ -1170,6 +1173,63 @@ TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "d
 
 
 @mcp.tool(annotations=WRITE)
+def create_trip(name: str, start: str, end: str, budget: float, piggy: str = "", piggy_account: str = "",
+                tag: str = "", envelopes: list[dict] | None = None, program: list[dict] | None = None) -> dict:
+    """Adds a new trip to the Voyage page, beside the existing ones (none is changed). start / end:
+    YYYY-MM-DD. piggy: an existing piggy bank, or a new name with piggy_account (an asset account)
+    to create it with the budget as target. envelopes: [{name, budget, kind: "booking" | "onsite",
+    categories, nights: true for accommodation}]. program: [{date, title, price}], the day by day
+    plan. Say what will be created and wait for the go-ahead first."""
+    made = dashboard("/api/trip", {"action": "save_trip", "reset": True, "name": name, "start": start, "end": end,
+                                   "budget": budget, "piggy": piggy, "piggy_account": piggy_account, "tag": tag})
+    failed = []
+    for action, items in (("save_envelope", envelopes or []), ("save_item", program or [])):
+        for item in items:
+            fields = {k: v for k, v in item.items() if k not in ("id", "original")}
+            try:
+                dashboard("/api/trip", {**fields, "action": action, "trip": made["id"]})
+            except ToolError as e:  # the trip exists: say what is missing rather than fail as a whole
+                failed.append({"item": item.get("name") or item.get("title"), "why": str(e)})
+    return {"created": made["id"], **({"not_added": failed} if failed else {}), "trip": trip(made["id"])}
+
+
+@mcp.tool(annotations=WRITE)
+def create_account(name: str, kind: str = "current", opening_balance: float = 0, opening_date: str | None = None) -> dict:
+    """Creates an account in Firefly III. kind: "current" or "savings". The name says how Cairn
+    counts it: "PEA …" or "Assurance vie …" are investments, "Dette …" a family debt (give what is
+    owed as a negative opening_balance). Say what will be created and wait for the go-ahead first."""
+    roles = {"current": "defaultAsset", "savings": "savingAsset"}
+    if kind not in roles:
+        raise ToolError('kind must be "current" or "savings"')
+    name = " ".join(name.split())
+    if not name:
+        raise ToolError("A name is needed")
+    if any(a["attributes"]["name"].casefold() == name.casefold() for a in assets()):
+        raise ToolError(f"An account named {name!r} already exists")
+    body = {"name": name, "type": "asset", "account_role": roles[kind], "currency_code": "EUR"}
+    if opening_balance:
+        body.update(opening_balance=f"{opening_balance:.2f}", opening_balance_date=opening_date or dt.date.today().isoformat())
+    api("/accounts", method="POST", body=body)
+    dashboard_stale()
+    return {"created": name, "kind": kind, "opening_balance": money(opening_balance)}
+
+
+@mcp.tool(annotations=WRITE)
+def create_category(name: str) -> dict:
+    """Creates a transaction category. Money received in a category counts as a refund (taken off
+    the spending), except in the income categories (Salaire, Aide familiale, Ventes, Intérêts,
+    Primes, Bourse, Allocations, Revenus). Say what will be created and wait for the go-ahead."""
+    name = " ".join(name.split())
+    if not name:
+        raise ToolError("A name is needed")
+    if any(c["attributes"]["name"].casefold() == name.casefold() for c in api_all("/categories")):
+        raise ToolError(f"The category {name!r} already exists")
+    api("/categories", method="POST", body={"name": name})
+    dashboard_stale()
+    return {"created": name}
+
+
+@mcp.tool(annotations=WRITE)
 def trip_update(action: str, fields: dict | None = None) -> dict:
     """Changes a trip of the dashboard's Voyage page, exactly like its forms. Returns the trip
     afterwards (as the trip tool does). Always put "trip": the trip's id in fields when there are
@@ -1203,7 +1263,11 @@ def trip_update(action: str, fields: dict | None = None) -> dict:
     """
     if action not in TRIP_ACTIONS:
         raise ToolError(f"Unknown action; one of: {', '.join(sorted(TRIP_ACTIONS))}")
-    result = dashboard("/api/trip", {**(fields or {}), "action": action})
+    fields = fields or {}
+    if action in ("save_trip", "delete_trip") and not fields.get("trip") and not fields.get("reset"):
+        if dashboard("/api/trip").get("configured"):
+            raise ToolError('Say which trip with fields "trip" (ids in the trip tool), or use create_trip for a new one')
+    result = dashboard("/api/trip", {**fields, "action": action})
     chosen = (result or {}).get("id") or (fields or {}).get("trip")
     return {"done": action, **({"result": result} if result else {}),
             "trip": trip(None if action == "delete_trip" else chosen)}
