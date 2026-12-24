@@ -33,7 +33,7 @@ export function renderBudget(){
  renderFlow();renderSankey(r);renderBudgets(r.month);renderYoy(r);renderBig(r.month);renderPace(r.month);
 
  const entries=Object.entries(r.expenses).sort((a,b)=>b[1]-a[1]),total=entries.reduce((a,[,v])=>a+v,0);
- $('donutTotal').textContent=eur(total);
+ $('donutTotal').textContent=eur(r.spent);
  $('spendNote').textContent=prev.length&&!isCurrent(sel)?`Écart avec la moyenne des ${prev.length} mois précédents`:' ';
  const color=i=>i<CATS.length-1?css(CATS[i]):css('--c7');
  const top=entries.slice(0,CATS.length-1),rest=entries.slice(CATS.length-1);
@@ -59,6 +59,8 @@ export function renderBudget(){
   ref.forEach(([n,v])=>{const row=el('div',{className:'item click',title:'Voir les transactions'},[el('span',{className:'dot'}),el('span',{className:'name',textContent:n}),el('span',{className:'vs'}),el('span',{className:'amt up',textContent:'−'+eur(v)})]);
    row.onclick=()=>gotoCategory(n);rowsEl.push(row)});
  }
+ // refunds with no spending of their category this month come off the total only
+ if(r.refunds_other>0)rowsEl.push(el('div',{className:'sep',textContent:`Total après ${eur(r.refunds_other)} de remboursements sans dépense correspondante : ${eur(r.spent)}`}));
  $('spendRows').replaceChildren(...(rowsEl.length?rowsEl:[el('div',{className:'empty',textContent:'Aucune dépense ce mois-ci'})]));
  const inc=Object.entries(r.income).sort((a,b)=>b[1]-a[1]),imax=inc.length?inc[0][1]:1,ir=[];
  inc.forEach(([n,v])=>{const dot=el('span',{className:'dot'});dot.style.background=css('--up');

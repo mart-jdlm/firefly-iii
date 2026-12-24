@@ -439,3 +439,12 @@ test('saveGap explains savings that differ from income minus spending', async ()
   assert.doesNotMatch(saveGap({ saved: 591.24, saved_simple: 1090.7, debts: -499.46 }), /ajustements/);
   assert.match(saveGap({ saved: 101.07, saved_simple: 100, debts: 0 }), /ajustements/);
 });
+
+test('txTotals and cumulativeSpend take refunds off the spending', async () => {
+  const { txTotals, cumulativeSpend } = await import('../../static/js/logic.js');
+  const list = [{ type: 'withdrawal', amount: 100, date: '2026-11-02' }, { type: 'deposit', amount: 30, refund: true, date: '2026-11-03' },
+    { type: 'deposit', amount: 500, refund: false, date: '2026-11-04' }, { type: 'transfer', amount: 9, date: '2026-11-04' }];
+  assert.deepEqual(txTotals(list), { out: 100, back: 30, income: 500, spent: 70, balance: 430 });
+  assert.equal(txTotals(list.slice(1)).spent, 0);
+  assert.deepEqual(cumulativeSpend(list, '2026-11', 4), [0, 100, 70, 70]);
+});

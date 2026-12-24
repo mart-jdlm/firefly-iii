@@ -23,7 +23,9 @@ def everyday_row(t: dict, group_id: str, everyday: set[str]) -> dict | None:
             "description": t["description"], "amount": firefly.money(t["amount"]),
             "category": t["category_name"], "budget": t["budget_name"],
             "source": t["source_name"], "destination": t["destination_name"],
-            "notes": t["notes"], "bill": t["bill_name"], "tags": t.get("tags") or []}
+            "notes": t["notes"], "bill": t["bill_name"], "tags": t.get("tags") or [],
+            # money given back: the page takes it off the spending instead of counting it as income
+            "refund": kind == "deposit" and firefly.is_refund(t["category_name"])}
 
 
 def search_transactions(text: str) -> list[dict]:

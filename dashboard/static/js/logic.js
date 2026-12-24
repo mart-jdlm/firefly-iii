@@ -228,6 +228,18 @@ export function matches(query, text) {
 /** What a transaction is on the page: "expense", "income" or "transfer". */
 export const txKind = t => (t.type === 'withdrawal' ? 'expense' : t.type === 'deposit' ? 'income' : 'transfer');
 
+/** Totals of a list as every page words them: `spent` is what went out (`out`) minus what was
+ *  given back (`back`), `income` leaves the refunds out. A list with no spending (only the
+ *  incomes, say) keeps `spent` at 0 rather than showing it negative. */
+export function txTotals(txs) {
+  let out = 0, back = 0, income = 0;
+  for (const t of txs) {
+    if (t.type === 'withdrawal') out += t.amount;
+    else if (t.type === 'deposit') { if (t.refund) back += t.amount; else income += t.amount; }
+  }
+  return { out, back, income, spent: out ? out - back : 0, balance: income + back - out };
+}
+
 /**
  * The transactions the Transactions filters keep. `f` is {q, cat, bud, type} where cat / bud are
  * '' (any), `none` (without one) or a name, and type is 'all' or a txKind. The text matches every
@@ -290,16 +302,17 @@ export function diversify(positions, cash, breakdown, axis) {
 
 /**
  * Cumulative spending of a month, day by day: element i is what was spent from day 1 to day i + 1.
- * Only withdrawals count. `days` is how many days to give (the month's length by default; the
+ * Withdrawals add up, refunds come off on the day they arrive. `days` is how many days to give (the month's length by default; the
  * current day for a month in progress).
  */
 export function cumulativeSpend(txs, month, days) {
   const [y, m] = month.split('-').map(Number), n = days ?? new Date(Date.UTC(y, m, 0)).getUTCDate();
   const perDay = Array(n).fill(0);
   for (const t of txs) {
-    if (t.type !== 'withdrawal' || !t.date.startsWith(month)) continue;
+    const sign = t.type === 'withdrawal' ? 1 : t.refund ? -1 : 0;
+    if (!sign || !t.date.startsWith(month)) continue;
     const d = +t.date.slice(8, 10);
-    if (d >= 1 && d <= n) perDay[d - 1] += t.amount;
+    if (d >= 1 && d <= n) perDay[d - 1] += sign * t.amount;
   }
   let total = 0;
   return perDay.map(v => (total += v));

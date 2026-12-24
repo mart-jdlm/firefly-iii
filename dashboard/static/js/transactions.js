@@ -5,7 +5,7 @@ import { clean, dlabel, esc, eur, eur2, mlabel, sign } from './format.js';
 import { NONE, all, filtering, isCurrent, memo, page, resetFilters, sel, txf } from './state.js';
 import { editor } from './edit.js';
 import { openTransaction } from './manage.js';
-import { PERIODS, buildCsv, filterTransactions, periodRange, txKind as kind } from './logic.js';
+import { PERIODS, buildCsv, filterTransactions, periodRange, txKind as kind, txTotals } from './logic.js';
 
 /* Rows drawn at first: a long period can hold thousands, the rest comes with « Afficher plus ». */
 const PAGE=150;
@@ -56,9 +56,10 @@ export async function renderTransactions(){
  const fkey=[txKey,txf.q,txf.cat,txf.bud,txf.type].join('|');
  if(fkey!==limitKey){limitKey=fkey;limit=PAGE}
  txShown=list;
- const spent=list.filter(t=>kind(t)==='expense').reduce((a,t)=>a+t.amount,0),got=list.filter(t=>kind(t)==='income').reduce((a,t)=>a+t.amount,0);
+ const sum=txTotals(list);
  const stat=(label,val,cls='')=>el('span',{className:'stat '+cls},[el('small',{textContent:label}),el('b',{textContent:val})]);
- $('txSum').replaceChildren(stat(sp&&sp.range?`Du ${dshort(sp.range[0])} au ${dshort(sp.range[1])}`:'Opérations',String(list.length)),stat('Dépenses',eur(spent),'out'),stat('Revenus',eur(got),'in'),stat('Solde',(got-spent>0?'+':got-spent<0?'−':'')+eur(Math.abs(got-spent)),got-spent>=0?'in':'out'));
+ $('txSum').replaceChildren(stat(sp&&sp.range?`Du ${dshort(sp.range[0])} au ${dshort(sp.range[1])}`:'Opérations',String(list.length)),stat('Dépenses',eur(sum.spent),'out'),stat('Revenus',eur(sum.income),'in'),stat('Solde',(sum.balance>0?'+':sum.balance<0?'−':'')+eur(Math.abs(sum.balance)),sum.balance>=0?'in':'out'),
+  ...(sum.back?[el('span',{className:'sumnote',textContent:sum.out?`Dépenses : ${eur(sum.out)} sortis, ${eur(sum.back)} remboursés`:`${eur(sum.back)} remboursés, non comptés en revenus`})]:[]));
  if(!list.length){$('txList').replaceChildren(el('div',{className:'empty'},['Aucune transaction ne correspond',...(filtering()?[el('button',{className:'btn small',type:'button',textContent:'Effacer les filtres',onclick:()=>{resetFilters();renderTransactions()}})]:[])]));return}
  const byDay={},netDay={};list.slice(0,limit).forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
  list.forEach(t=>{netDay[t.date]=(netDay[t.date]||0)+(kind(t)==='expense'?-t.amount:kind(t)==='income'?t.amount:0)});
