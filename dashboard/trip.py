@@ -266,6 +266,12 @@ def read_plan(cfg: dict) -> dict:
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     names = {e["name"] for e in cfg["envelopes"]}
+    program = []
+    for i in raw.get("program") or []:
+        try:
+            program.append(clean_item(i))
+        except (TypeError, ValueError, AttributeError):
+            continue
     excluded = []
     for i in raw.get("excluded") or []:
         try:
@@ -273,7 +279,7 @@ def read_plan(cfg: dict) -> dict:
         except (TypeError, ValueError):
             continue
     return {"stays": stays, "open": [str(n) for n in raw.get("open") or [] if str(n) in names],
-            "excluded": sorted(set(excluded))}
+            "excluded": sorted(set(excluded)), "program": program}
 
 
 def write_all(cfg: dict, plan: dict) -> None:
@@ -284,7 +290,8 @@ def write_all(cfg: dict, plan: dict) -> None:
                            **({"nuits": True} if e.get("nights") else {}),
                            **({"type": {"booking": "reservation", "onsite": "sur place"}[e["kind"]]} if e.get("kind") else {})}
                           for e in cfg["envelopes"]],
-           "stays": plan.get("stays", []), "open": plan.get("open", []), "excluded": plan.get("excluded", [])}
+           "stays": plan.get("stays", []), "open": plan.get("open", []), "excluded": plan.get("excluded", []),
+           "program": plan.get("program", [])}
     write_raw(raw)
 
 
@@ -368,6 +375,24 @@ def stays_view(cfg: dict, plan: dict, rows: list[dict]) -> dict:
             "gaps": gaps, "doubles": [n["date"] for n in night_list if n["double"]], "outside": outside,
             "price": firefly.money(sum(s["price"] for s in stays)), "due": firefly.money(sum(s["due"] for s in stays)),
             "linked": sorted({p for s in stays for p in s["payments"]})}
+
+
+def clean_item(i: dict) -> dict:
+    """One thing of the programme: a day, what, and what it should cost (optional)."""
+    title = " ".join(str(i.get("title") or "").split())
+    if not 1 <= len(title) <= 80:
+        raise ValueError("Il faut un intitulé (80 caractères au plus)")
+    try:
+        date = dt.date.fromisoformat(str(i["date"]))
+    except (KeyError, ValueError):
+        raise ValueError("Date invalide") from None
+    try:
+        price = round(float(str(i.get("price") or 0).replace(",", ".").replace(" ", "")), 2)
+    except ValueError:
+        raise ValueError("Prix invalide") from None
+    if not 0 <= price <= 100_000:
+        raise ValueError("Prix invalide")
+    return {"id": str(i.get("id") or uuid.uuid4().hex[:12]), "date": date.isoformat(), "title": title, "price": price}
 
 
 # ---------- the figures ----------
@@ -471,6 +496,7 @@ def figures(cfg: dict, rows: list[dict], today: dt.date, plan: dict | None = Non
         r["stay"] = linked.get(int(r["id"]))
     out["rows"] = rows
     out["excluded"] = excluded
+    out["program"] = sorted(plan.get("program", []), key=lambda i: i["date"])  # same day: in the order added
     out["envelope_names"] = [e["name"] for e in cfg["envelopes"]]
     out["piggy_name"] = cfg["piggy"]
     if cfg["envelopes"]:
@@ -564,9 +590,10 @@ def room(start: dt.date, today: dt.date, spent: float = 0.0, piggy: str = "", ot
             finally:
                 SELECTED.reset(token)
             committed += max(view["still"] - piggies.get(other["piggy"], 0), 0)
-    return money_room(liquid=last["courant"] + last["epargne"] + last["dettes"],
+    out = money_room(liquid=last["courant"] + last["epargne"] + last["dettes"],
                       reserve=max(p["reserve_target"], cushion), reserved=reserved,
                       saved=piggies.get(piggy, 0), spent=spent, coming=coming, committed=committed, months=pay_days)
+    return {**out, "month_spend": st["spend_median"]}
 
 
 def trip_list(today: dt.date) -> list[dict]:
@@ -879,6 +906,36 @@ def delete_stay(body: dict) -> None:
     write_all(cfg, plan)
 
 
+def save_item(body: dict) -> dict:
+    """Adds a thing to the programme, or replaces the one with the same id."""
+    cfg = configured()
+    plan = read_plan(cfg)
+    item = clean_item(body)
+    if not cfg["start"].isoformat() <= item["date"] <= cfg["end"].isoformat():
+        raise ValueError("Ce jour est en dehors du voyage")
+    at = next((n for n, i in enumerate(plan["program"]) if i["id"] == item["id"]), None)
+    if body.get("id") and at is None:
+        raise ValueError("Activité introuvable")
+    if at is None:
+        if len(plan["program"]) >= 300:
+            raise ValueError("Trop d'activités")
+        plan["program"].append(item)
+    else:
+        plan["program"][at] = item
+    write_all(cfg, plan)
+    return {"item": item["id"]}
+
+
+def delete_item(body: dict) -> None:
+    cfg = configured()
+    plan = read_plan(cfg)
+    kept = [i for i in plan["program"] if i["id"] != str(body.get("id"))]
+    if len(kept) == len(plan["program"]):
+        raise ValueError("Activité introuvable")
+    plan["program"] = kept
+    write_all(cfg, plan)
+
+
 def set_envelope(body: dict) -> None:
     """Keeps a booking envelope open (more to pay in it) or lets it be settled by what is paid."""
     cfg = configured()
@@ -897,7 +954,8 @@ def set_envelope(body: dict) -> None:
 ACTIONS = {"save_trip": "save_trip", "delete_trip": "delete_trip", "save_envelope": "save_envelope",
            "move_envelope": "move_envelope", "delete_envelope": "delete_envelope", "assign": "assign",
            "exclude": "exclude", "add_expense": "add_expense", "save_stay": "save_stay",
-           "delete_stay": "delete_stay", "envelope": "set_envelope"}
+           "delete_stay": "delete_stay", "envelope": "set_envelope",
+           "save_item": "save_item", "delete_item": "delete_item"}
 
 def run(action: str, body: dict):
     """Does `action` on the trip named by body["trip"] (the default one without it)."""

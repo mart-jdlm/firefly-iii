@@ -853,3 +853,4 @@ body.priv .ai-preview{filter:blur(6px)}
 .room-figs b{font-size:26px;font-weight:800;letter-spacing:-.03em}
 .room-verdict{font-size:13.5px;font-weight:600;margin:0 0 6px}
 .room-verdict.up{color:var(--up)}.room-verdict.down{color:var(--down)}.room-verdict.warn{color:var(--c5)}
+.prog-day{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mute)}.prog-day .linkbtn{min-width:40px;font-size:18px}

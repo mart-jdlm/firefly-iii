@@ -196,6 +196,21 @@ export async function openAddExpense(d, reload) {
   amount.focus();
 }
 
+/* ---------- the programme ---------- */
+
+export function openItem(d, item, date, reload) {
+  const box = dialog(item ? 'Activité' : 'Nouvelle activité');
+  const title = el('input', { type: 'text', maxLength: 80, value: item ? item.title : '', placeholder: 'Fushimi Inari, Ghibli Park…', autocomplete: 'off' });
+  const day_ = el('input', { type: 'date', value: date, min: d.start, max: d.end });
+  const price = el('input', { type: 'text', inputMode: 'decimal', value: item && item.price ? comma(item.price) : '', placeholder: 'facultatif', autocomplete: 'off' });
+  form(box, [field('Quoi', title), el('div', { className: 'edit-row' }, [field('Jour', day_), field('Prix estimé (€)', price)])],
+    async () => {
+      await postTrip({ action: 'save_item', ...(item ? { id: item.id } : {}), title: title.value, date: day_.value, price: price.value });
+      done(item ? 'Activité enregistrée' : 'Activité ajoutée', reload);
+    }, item ? 'Enregistrer' : 'Ajouter', item ? [['Supprimer', async () => { await postTrip({ action: 'delete_item', id: item.id }); done('Activité supprimée', reload); }, 'danger', `Supprimer « ${item.title} » du programme ?`]] : []);
+  title.focus();
+}
+
 /* ---------- money put aside ---------- */
 
 export function openSave(d, reload) {

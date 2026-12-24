@@ -887,6 +887,22 @@ class TripTests(unittest.TestCase):
         self.assertEqual((r["free"], r["easy"], r["most"]), (700.0, 1800.0, 2500.0))
         self.assertEqual(trip.money_room(committed=0, **{**base, "liquid": 1000})["free"], 0.0, "never below zero")
 
+    def test_programme_items_are_added_changed_and_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b, c = self.trip_files(d, self.SEED)
+            with a, b, c:
+                first = trip.save_item({"date": "2027-02-01", "title": " Fushimi  Inari ", "price": "12,50"})["item"]
+                trip.save_item({"id": first, "date": "2027-02-02", "title": "Inari"})
+                trip.set_envelope({"name": "Vols", "open": True})
+                self.assertEqual([(i["title"], i["date"], i["price"]) for i in trip.read_plan(trip.read_trip())["program"]],
+                                 [("Inari", "2027-02-02", 0.0)], "kept by the other writes")
+                for bad, why in [({"date": "2027-03-01", "title": "x"}, "dehors"), ({"date": "2027-02-01", "title": ""}, "intitulé"),
+                                 ({"id": "nope", "date": "2027-02-01", "title": "x"}, "introuvable")]:
+                    with self.assertRaisesRegex(ValueError, why):
+                        trip.save_item(bad)
+                trip.delete_item({"id": first})
+                self.assertEqual(trip.read_plan(trip.read_trip())["program"], [])
+
     def trip_files(self, d, seed=None, plan=None):
         """The trip's files in `d`: the read-only seed, an older plan file, and where the page writes."""
         for name, content in (("seed.json", seed), ("plan.json", plan)):

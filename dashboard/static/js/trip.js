@@ -8,7 +8,7 @@ import { clean, dlabel, eur, eur2 } from './format.js';
 import { charts, gotoTransactions, memo, page } from './state.js';
 import { postTrip, renderLodging } from './lodging.js';
 import { toast } from './edit.js';
-import { openAddExpense, openEnvelope, openExpense, openSave, openTrip } from './tripedit.js';
+import { openAddExpense, openEnvelope, openItem, openExpense, openSave, openTrip } from './tripedit.js';
 
 const day = s => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(s + 'T12:00:00'));
 const longDay = s => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(s + 'T12:00:00'));
@@ -24,7 +24,7 @@ export async function renderTrip() {
   $('tConfig').hidden = d.configured; $('tMain').hidden = !d.configured;
   renderTabs(d);
   if (!d.configured) { $('tCreate').onclick = () => openTrip(null, reload); return; }
-  renderHero(d); renderRoom(d); renderTiles(d); renderLodging(d, reload); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
+  renderHero(d); renderRoom(d); renderTiles(d); renderLodging(d, reload); renderProgram(d); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
 }
 
 /* after a write: the trip again from the server (its cache was dropped) */
@@ -59,7 +59,47 @@ function renderRoom(d) {
       line('Dans la tirelire', d.piggy ? `« ${d.piggy.name} »` : 'aucune tirelire liée', r.saved),
       line('Épargne d\'ici le départ', `${r.months} mois à ton rythme actuel`, r.coming),
       ...(r.committed >= 1 ? [line('Autres voyages avant celui-ci', 'ce qu\'il leur reste à financer', -r.committed)] : []),
-      line('Épargne libre', `au-delà de la réserve de ${eur(r.reserve)}` + (r.reserved >= 1 ? ` et de ${eur(r.reserved)} en tirelires` : ''), r.free)]));
+      line('Épargne libre', `au-delà de la réserve de ${eur(r.reserve)}` + (r.reserved >= 1 ? ` et de ${eur(r.reserved)} en tirelires` : ''), r.free)]),
+    ...levers(d, r, cost));
+}
+
+/* ways to close the gap when the cost does not fit, each one alone being enough */
+function levers(d, r, cost) {
+  const gap = cost - r.most;
+  if (gap < 1) return [];
+  const out = [], way = (name, text) => out.push(el('div', { className: 'item' }, [el('span', { className: 'name' }, [el('b', { textContent: name }), el('small', { textContent: text })])]));
+  if (r.months) way(`Épargner ${eur(gap / r.months)} de plus par mois`, `pendant ${r.months} mois, jusqu'au départ`);
+  const daily = d.daily_budget - gap / d.days;
+  if (daily > 0) way(`Dépenser ${eur(daily)} par jour sur place`, `au lieu de ${eur(d.daily_budget)}`);
+  if (gap <= r.reserve && r.month_spend > 0) {
+    const n = v => (v / r.month_spend).toFixed(1).replace('.', ',');
+    way(`Prendre ${eur(gap)} sur la réserve`, `elle couvrirait ${n(r.reserve - gap)} mois de dépenses au lieu de ${n(r.reserve)}`);
+  }
+  return out.length ? [el('div', { className: 'sep', textContent: 'Pour combler l\'écart, au choix' }), el('div', { className: 'list' }, out)] : [];
+}
+
+/* day by day: where the night is spent and what is planned */
+let allDays = false;
+function renderProgram(d) {
+  const add = date => openItem(d, null, date, reload);
+  $('tProgAdd').onclick = () => add(d.start);
+  const dates = [];
+  for (let t = new Date(d.start + 'T12:00:00Z'); dates.length < d.days; t.setUTCDate(t.getUTCDate() + 1)) dates.push(t.toISOString().slice(0, 10));
+  const total = d.program.reduce((a, i) => a + i.price, 0);
+  $('tProgNote').textContent = d.program.length ? `${plural(d.program.length, 'activité')}${total ? ` · ${eur(total)} estimés` : ''}` : 'Ce que tu veux faire, jour par jour';
+  const place = Object.fromEntries(d.lodging.nights.map(n => [n.date, n.place]));
+  const today = new Date().toLocaleDateString('sv-SE');
+  const from = d.status === 'during' ? Math.max(dates.indexOf(today), 0) : 0;
+  const shown = allDays ? dates : dates.slice(from, from + 5);
+  const out = [];
+  shown.forEach(date => {
+    out.push(el('div', { className: 'prog-day' }, [el('span', { textContent: `${dlabel(date)}${place[date] ? ' · ' + place[date] : ''}` }),
+      el('button', { type: 'button', className: 'linkbtn', textContent: '＋', 'aria-label': 'Ajouter le ' + dlabel(date), onclick: () => add(date) })]));
+    d.program.filter(i => i.date === date).forEach(i => out.push(el('div', { className: 'item click', tabIndex: 0, onclick: () => openItem(d, i, date, reload), onkeydown: e => { if (e.key === 'Enter') openItem(d, i, date, reload); } },
+      [el('span', { className: 'name', textContent: i.title }), el('span', { className: 'amt', textContent: i.price ? eur(i.price) : '' })])));
+  });
+  if (dates.length > 5) out.push(el('button', { type: 'button', className: 'btn small', textContent: allDays ? 'Réduire' : `Voir les ${dates.length} jours`, onclick: () => { allDays = !allDays; renderProgram(d); } }));
+  $('tProgRows').replaceChildren(...out);
 }
 
 /* ---------- the top card: one question per phase ---------- */

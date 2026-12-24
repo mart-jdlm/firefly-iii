@@ -1166,7 +1166,7 @@ def trip(trip_id: str | None = None) -> dict:
 
 
 TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "delete_envelope", "assign",
-                "exclude", "add_expense", "save_stay", "delete_stay", "envelope"}
+                "exclude", "add_expense", "save_stay", "delete_stay", "envelope", "save_item", "delete_item"}
 
 
 @mcp.tool(annotations=WRITE)
@@ -1196,6 +1196,9 @@ def trip_update(action: str, fields: dict | None = None) -> dict:
       morning of departure), price (total), on_site (paid on arrival), payments (transaction ids of
       the trip that paid it). Give every field when changing one.
     - delete_stay: id.
+    - save_item: id (only to change one), date (a day of the trip), title, price (optional estimate):
+      the day by day programme (`program` of the trip tool).
+    - delete_item: id.
     - envelope: name, open (true: a booking envelope that still expects purchases; false: settled).
     """
     if action not in TRIP_ACTIONS:
