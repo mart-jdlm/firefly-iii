@@ -721,7 +721,7 @@ class BankTests(unittest.TestCase):
                 f.write("x production.ERROR: old\n")
             before = bank.mark()
             with open(path, "a") as f:
-                f.write("x production.ERROR: Zero transactions\nx production.INFO: ok\nx production.ERROR: cURL error 28: timed out\n")
+                f.write("x production.ERROR: Zero transactions\nx production.ERROR: {\"tag\":[\"This name is already in use.\"]}\nx production.INFO: ok\nx production.ERROR: cURL error 28: timed out\n")
             errors = bank.errors_since(before)
         self.assertEqual(len(errors), 1)
         self.assertIn("n'a pas répondu", bank.explain(errors))

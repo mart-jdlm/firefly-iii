@@ -30,7 +30,9 @@ STATE_FILE = os.environ.get("BANK_STATE", "/data/bank.json")
 PAUSE_OK, PAUSE_FAILED = 30 * 60, 2 * 60
 
 # an empty answer of a bank is logged as an error: it is not one (same list as cron/import.sh)
-BENIGN = re.compile(r"Zero transactions|Too many errors in the data conversion|Exit code is (SUCCESS|NOTHING_WAS_IMPORTED)")
+BENIGN = re.compile(r"Zero transactions|Too many errors in the data conversion|Exit code is (SUCCESS|NOTHING_WAS_IMPORTED)"
+                    # both banks tag their import with the same minute: the second tag is refused, nothing is lost
+                    r'|"tag":\["This name is already in use')
 
 _guard = threading.Lock()
 _running = False

@@ -8,8 +8,9 @@
 set -u
 
 LOGS=${IMPORTER_LOGS:-/importer-logs}
-# Messages that are not failures: no new transaction in the period.
-BENIGN='Zero transactions|Too many errors in the data conversion|Exit code is (SUCCESS|NOTHING_WAS_IMPORTED)'
+# Messages that are not failures: no new transaction in the period, or the second bank's import
+# tag refused because the first one took the same name (same minute), the transactions being there.
+BENIGN='Zero transactions|Too many errors in the data conversion|Exit code is (SUCCESS|NOTHING_WAS_IMPORTED)|"tag":\["This name is already in use'
 
 newest() {
   ls -t "$LOGS"/*.log 2>/dev/null | head -n 1
