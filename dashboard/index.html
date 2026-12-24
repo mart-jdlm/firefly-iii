@@ -326,6 +326,7 @@
 
    <!-- Voyage -->
    <section class="page" id="p-trip" hidden>
+    <div class="trip-tabs" id="tTabs" hidden></div>
     <div id="tConfig" class="card mb trip-empty" hidden><h3>Voyage</h3>
      <p class="note">Destination, dates et budget.</p>
      <button class="btn primary" type="button" id="tCreate">＋ Créer un voyage</button></div>
@@ -342,6 +343,7 @@
       <div class="bstack" id="tStack" role="img"></div>
       <div class="bstack-leg" id="tStackLeg"></div>
      </div>
+     <section class="card mb" id="tRoom" hidden><h3>Ce que tu peux mettre dans ce voyage</h3><div id="tRoomBody"></div></section>
      <div class="tiles">
       <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c4)"></span>Réservations</div><div class="kpi" id="tBooked">—</div><span class="pill" id="tBookedN">&nbsp;</span></div>
       <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span><span id="tOnsiteL">Sur place</span></div><div class="kpi" id="tOnsite">—</div><span class="pill" id="tOnsiteN">&nbsp;</span></div>

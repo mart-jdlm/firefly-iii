@@ -1,6 +1,10 @@
 """Trip budget: what a trip has cost so far against a fixed budget, from Firefly III transactions.
 
-The trip is described in a small JSON file, for instance
+Several trips are kept side by side in the file ({"trips": [...]}); a file holding a single trip, the
+older form, is read as a list of one. The functions below work on the "selected" trip: the one the
+request names, else the next one to leave. `room` says how much money can go into a trip.
+
+A trip is described by a small JSON object, for instance
 {"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "tag": "japon", "piggy": "Projet japon"}.
 Everything is edited from the page and kept in DATA_FILE, the one file the dashboard writes; until
 something is saved, the read-only TRIP_FILE (patrimoine/voyage.json) is used as the starting point.
@@ -19,6 +23,7 @@ booking envelope (flights…) is settled as soon as something is paid in it, unl
 unused budget is then no longer expected, so it is not asked to be saved.
 """
 
+import contextvars
 import datetime as dt
 import json
 import os
@@ -27,14 +32,22 @@ import unicodedata
 import urllib.parse
 import uuid
 
+import figures as money_figures
 import firefly
 import goals
+import plan as strategy
 import transactions
+import ttlcache
 
 
 TRIP_FILE = os.environ.get("TRIP_FILE", "/patrimoine/voyage.json")
 
 MAX_DAYS = 365
+
+MAX_TRIPS = 30
+
+# the trip the current request is about (its id), None for the default one
+SELECTED: contextvars.ContextVar[str | None] = contextvars.ContextVar("trip", default=None)
 
 UNSORTED = "Non classé"
 
@@ -53,9 +66,9 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:30]
 
 
-def load_raw() -> dict | None:
-    """The trip as stored: the dashboard's own file once something was saved, else the read-only
-    seed (with the stays an older version kept apart). None when there is no trip."""
+def load_all() -> list[dict]:
+    """Every trip as stored, each with its "id": the dashboard's own file once something was saved, else the read-only
+    seed (with the stays an older version kept apart)."""
     try:
         with open(DATA_FILE, encoding="utf-8") as f:
             raw = json.load(f)
@@ -66,12 +79,14 @@ def load_raw() -> dict | None:
     if raw is not None:
         if not isinstance(raw, dict):
             raise ValueError("Le fichier du voyage est illisible")
-        return None if raw.get("deleted") else raw
+        if "trips" in raw:
+            return [t for t in raw["trips"] if isinstance(t, dict) and t.get("id")]
+        return [] if raw.get("deleted") else [{**raw, "id": str(raw.get("id") or "t1")}]
     try:
         with open(TRIP_FILE, encoding="utf-8") as f:
             raw = json.load(f)
     except FileNotFoundError:
-        return None
+        return []
     except ValueError as e:
         raise ValueError("voyage.json illisible") from e
     if not isinstance(raw, dict):
@@ -85,7 +100,43 @@ def load_raw() -> dict | None:
             raw.setdefault("open", old.get("open") or [])
     except (OSError, ValueError):
         pass
+    return [{**raw, "id": str(raw.get("id") or "t1")}]
+
+
+def default_id(trips: list[dict], today: dt.date) -> str | None:
+    """The next trip to leave (or the one under way), else the one that ended last."""
+    now = today.isoformat()
+    ahead = [t for t in trips if str(t.get("end")) >= now]
+    if ahead:
+        return min(ahead, key=lambda t: str(t.get("start")))["id"]
+    return max(trips, key=lambda t: str(t.get("end")))["id"] if trips else None
+
+
+def load_raw() -> dict | None:
+    """The selected trip as stored, None when there is no trip."""
+    trips = load_all()
+    wanted = SELECTED.get() or default_id(trips, dt.date.today())
+    raw = next((t for t in trips if t["id"] == wanted), None)
+    if raw is None and SELECTED.get():
+        raise ValueError("Voyage introuvable")
     return raw
+
+
+def other_trips() -> list[dict]:
+    """The other trips, checked; a broken one is left out."""
+    mine = (load_raw() or {}).get("id")
+    out = []
+    for raw in load_all():
+        if raw["id"] != mine:
+            try:
+                out.append({**clean_trip(raw), "id": raw["id"]})
+            except (ValueError, TypeError, AttributeError):
+                continue
+    return out
+
+
+def tags_of(cfg: dict) -> set[str]:
+    return {t for t in [cfg["tag"], *(t for e in cfg["envelopes"] for t in e["tags"])] if t}
 
 
 def clean_trip(raw: dict) -> dict:
@@ -238,10 +289,21 @@ def write_all(cfg: dict, plan: dict) -> None:
 
 
 def write_raw(raw: dict) -> None:
+    """Puts the selected trip back among the others (a new id is added at the end)."""
+    trips = load_all()
+    wanted = SELECTED.get() or default_id(trips, dt.date.today()) or "t1"
+    raw = {**raw, "id": wanted}
+    if any(t["id"] == wanted for t in trips):
+        write_file([raw if t["id"] == wanted else t for t in trips])
+    else:
+        write_file(trips + [raw])
+
+
+def write_file(trips: list[dict]) -> None:
     os.makedirs(os.path.dirname(DATA_FILE) or ".", exist_ok=True)
     tmp = DATA_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(raw, f, ensure_ascii=False, indent=1)
+        json.dump({"trips": trips}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, DATA_FILE)
 
 
@@ -462,19 +524,107 @@ def funding(out: dict, piggy: dict | None, cfg: dict, today: dt.date) -> dict:
             "months": months_until(today, cfg["start"]) if today < cfg["start"] else 0}
 
 
-def trip_data() -> dict:
-    cfg = read_trip()
-    if cfg is None:
-        return {"configured": False}
+def money_room(*, liquid: float, reserve: float, reserved: float, saved: float, spent: float, coming: float,
+               committed: float, months: int) -> dict:
+    """How much can go into a trip. `liquid`: current and savings accounts, debts taken off;
+    `reserve`: the safety cushion, never counted; `reserved`: piggy banks of other purposes;
+    `saved`: this trip's piggy bank; `coming`: what should be saved before leaving; `committed`:
+    what trips leaving earlier still need. Trips before this one are served first, out of the
+    coming savings, then out of the free savings.
+    `easy` uses only what is paid, set aside and still to be saved; `most` adds the free savings."""
+    free = max(liquid - reserve - reserved - saved, 0)
+    left = max(coming - committed, 0)
+    free = max(free - max(committed - coming, 0), 0)
+    easy = spent + saved + left
+    return {"spent": firefly.money(spent), "saved": firefly.money(saved), "coming": firefly.money(coming),
+            "free": firefly.money(free), "committed": firefly.money(committed), "reserve": firefly.money(reserve),
+            "reserved": firefly.money(reserved), "months": months, "easy": firefly.money(easy),
+            "most": firefly.money(easy + free)}
+
+
+def room(start: dt.date, today: dt.date, spent: float = 0.0, piggy: str = "", others: list[dict] | None = None) -> dict:
+    """`money_room` for a trip leaving on `start`, from the accounts, the piggy banks and the savings
+    pace of the strategy page. `others`: the other trips (every one of them for a new trip)."""
+    months = ttlcache.cached("data24", lambda: money_figures.build(24))["months"]
+    last = months[-1]["net_worth"]
+    st = strategy.stats(months)
+    p = strategy.build_params(strategy.read_profile(), st, strategy.accounts(last), [], last, today)
+    pay_days = months_until(today, start) if start > today else 0
+    coming = sum(strategy.capacity(p, t) for t in range(1, pay_days + 1))
+    piggies = {x["attributes"]["name"]: firefly.money(x["attributes"]["current_amount"])
+               for x in firefly.api_all("/piggy-banks") if x["attributes"]["active"]}
+    cushion = sum(v for n, v in piggies.items() if strategy.RESERVE_NAME.search(n) and n != piggy)
+    reserved = sum(v for n, v in piggies.items() if not strategy.RESERVE_NAME.search(n) and n != piggy)
+    committed = 0.0
+    for other in others if others is not None else []:
+        if today <= other["end"] and other["start"] <= start:
+            token = SELECTED.set(other["id"])
+            try:
+                view = figures(other, trip_rows(other), today, read_plan(other))
+            finally:
+                SELECTED.reset(token)
+            committed += max(view["still"] - piggies.get(other["piggy"], 0), 0)
+    return money_room(liquid=last["courant"] + last["epargne"] + last["dettes"],
+                      reserve=max(p["reserve_target"], cushion), reserved=reserved,
+                      saved=piggies.get(piggy, 0), spent=spent, coming=coming, committed=committed, months=pay_days)
+
+
+def trip_list(today: dt.date) -> list[dict]:
+    out = []
+    for raw in load_all():
+        try:
+            cfg = clean_trip(raw)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        out.append({"id": raw["id"], "name": cfg["name"], "start": cfg["start"].isoformat(), "end": cfg["end"].isoformat(),
+                    "budget": cfg["budget"], "status": "before" if today < cfg["start"] else "after" if today > cfg["end"] else "during"})
+    return sorted(out, key=lambda t: (t["status"] == "after", t["start"]))
+
+
+def trip_data(trip_id: str | None = None) -> dict:
+    token = SELECTED.set(trip_id or None)
+    try:
+        today = dt.date.today()
+        try:
+            cfg = read_trip()
+        except ValueError:
+            if not trip_id:
+                raise
+            SELECTED.set(None)  # a trip deleted elsewhere: show the default one
+            cfg = read_trip()
+        if cfg is None:
+            return {"configured": False, "trips": []}
+        others = other_trips()
+        out = figures(cfg, trip_rows(cfg), today, read_plan(cfg))
+        out["id"] = load_raw()["id"]
+        out["trips"] = trip_list(today)
+        out["piggy"] = piggy_progress(cfg["piggy"])
+        out["funding"] = funding(out, out["piggy"], cfg, today)
+        if out["status"] == "before":
+            out["room"] = room(cfg["start"], today, out["spent"], cfg["piggy"], others)
+        return out
+    finally:
+        SELECTED.reset(token)
+
+
+def room_for(start: str) -> dict:
+    """What a new trip leaving on `start` could cost (for the creation form)."""
+    day = dt.date.fromisoformat(start)
     today = dt.date.today()
-    out = figures(cfg, trip_rows(cfg), today, read_plan(cfg))
-    out["piggy"] = piggy_progress(cfg["piggy"])
-    out["funding"] = funding(out, out["piggy"], cfg, today)
-    return out
+    trips = []
+    for raw in load_all():
+        try:
+            trips.append({**clean_trip(raw), "id": raw["id"]})
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return room(day, today, others=trips)
 
 
 def trip_rows(cfg: dict) -> list[dict]:
     in_trip = transactions.range_transactions(cfg["start"].isoformat(), cfg["end"].isoformat())
+    # a booking for another trip paid during this one is not this trip's
+    foreign = set().union(*(tags_of(t) for t in other_trips()), set()) - tags_of(cfg)
+    in_trip = [r for r in in_trip if not foreign & set(r.get("tags") or [])]
     tags = list(dict.fromkeys(t for t in [cfg["tag"], *(t for e in cfg["envelopes"] for t in e["tags"])] if t))
     tagged_by_id = {}
     for tag in tags:
@@ -506,10 +656,10 @@ def rename_tag(old: str, new: str) -> None:
 
 
 def save_trip(body: dict) -> dict:
-    """Creates the trip or changes its name, dates, budget, tag and piggy bank; the envelopes and
-    the plan stay. A changed tag is renamed in Firefly III, so the tagged bookings keep counting.
-    With "reset": a new trip, the stays and choices of the old one are dropped (Firefly III keeps
-    every transaction). With "piggy_account": the piggy bank is created, its target the budget."""
+    """Creates a trip or changes the selected one's name, dates, budget, tag and piggy bank; its
+    envelopes and plan stay. A changed tag is renamed in Firefly III, so the tagged bookings keep
+    counting. With "reset" (or when there is no trip yet): a new trip, added beside the others.
+    With "piggy_account": the piggy bank is created, its target the budget."""
     try:
         old = read_trip()
     except ValueError:
@@ -524,6 +674,23 @@ def save_trip(body: dict) -> dict:
     cfg["tag"] = cfg["tag"] or slug(cfg["name"]) or "voyage"
     if any(c in cfg["tag"] for c in '",'):
         raise ValueError("L'étiquette ne peut contenir ni virgule ni guillemet")
+    trips = load_all()
+    mine = None if reset else load_raw()["id"]
+    if reset and len(trips) >= MAX_TRIPS:
+        raise ValueError(f"{MAX_TRIPS} voyages au plus : supprime un ancien")
+    for raw_other in trips:
+        if raw_other["id"] == mine:
+            continue
+        try:
+            other = clean_trip(raw_other)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if cfg["start"] <= other["end"] and cfg["end"] >= other["start"]:
+            raise ValueError(f"Ces dates chevauchent le voyage « {other['name']} »")
+        if cfg["tag"] in tags_of(other):
+            raise ValueError(f"L'étiquette « {cfg['tag']} » sert déjà au voyage « {other['name']} »")
+        if cfg["piggy"] and cfg["piggy"] == other["piggy"] and other["end"] >= dt.date.today():
+            raise ValueError(f"La tirelire « {cfg['piggy']} » sert déjà au voyage « {other['name']} »")
     if cfg["piggy"]:
         names = {p["attributes"]["name"] for p in firefly.api_all("/piggy-banks")}
         if cfg["piggy"] not in names:
@@ -533,14 +700,22 @@ def save_trip(body: dict) -> dict:
                                 "date": (cfg["start"] - dt.timedelta(days=1)).isoformat()})
     if old is not None and not reset:
         rename_tag(old["tag"], cfg["tag"])
-    write_all(cfg, {"stays": [], "open": [], "excluded": []} if reset else read_plan(old))
-    return {"tag": cfg["tag"]}
+    kept = {"stays": [], "open": [], "excluded": []} if reset else read_plan(old)
+    if reset:
+        mine = uuid.uuid4().hex[:12]
+    token = SELECTED.set(mine)
+    try:
+        write_all(cfg, kept)
+    finally:
+        SELECTED.reset(token)
+    return {"tag": cfg["tag"], "id": mine}
 
 
 def delete_trip(body: dict) -> None:
-    """Forgets the trip on the page (Firefly III keeps every transaction and tag)."""
+    """Forgets the selected trip on the page (Firefly III keeps every transaction and tag)."""
     configured()
-    write_raw({"deleted": True})
+    gone = load_raw()["id"]
+    write_file([t for t in load_all() if t["id"] != gone])
 
 
 def save_envelope(body: dict) -> dict:
@@ -723,6 +898,15 @@ ACTIONS = {"save_trip": "save_trip", "delete_trip": "delete_trip", "save_envelop
            "move_envelope": "move_envelope", "delete_envelope": "delete_envelope", "assign": "assign",
            "exclude": "exclude", "add_expense": "add_expense", "save_stay": "save_stay",
            "delete_stay": "delete_stay", "envelope": "set_envelope"}
+
+def run(action: str, body: dict):
+    """Does `action` on the trip named by body["trip"] (the default one without it)."""
+    token = SELECTED.set(str(body.get("trip") or "") or None)
+    try:
+        return globals()[ACTIONS[action]](body)
+    finally:
+        SELECTED.reset(token)
+
 
 # these change Firefly III (tags, transactions, piggy banks): every cached figure is stale after them
 FIREFLY_WRITES = {"save_trip", "save_envelope", "assign", "add_expense"}

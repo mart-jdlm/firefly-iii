@@ -879,6 +879,14 @@ class TripTests(unittest.TestCase):
                 f.write("{broken")
             self.assertEqual(trip.read_plan(self.LODGE)["stays"], [])
 
+    def test_money_room_serves_earlier_trips_first_and_keeps_the_reserve(self):
+        base = dict(liquid=5000, reserve=3000, reserved=200, saved=800, spent=1000, coming=600, months=2)
+        r = trip.money_room(committed=0, **base)
+        self.assertEqual((r["free"], r["easy"], r["most"]), (1000.0, 2400.0, 3400.0))
+        r = trip.money_room(committed=900, **base)  # 600 out of the coming savings, 300 out of the free ones
+        self.assertEqual((r["free"], r["easy"], r["most"]), (700.0, 1800.0, 2500.0))
+        self.assertEqual(trip.money_room(committed=0, **{**base, "liquid": 1000})["free"], 0.0, "never below zero")
+
     def trip_files(self, d, seed=None, plan=None):
         """The trip's files in `d`: the read-only seed, an older plan file, and where the page writes."""
         for name, content in (("seed.json", seed), ("plan.json", plan)):
@@ -923,7 +931,7 @@ class TripTests(unittest.TestCase):
                     trip.save_trip({"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": "beaucoup"})
                 with self.assertRaisesRegex(ValueError, "tirelire"):
                     trip.save_trip({"name": "Japon", "start": "2027-01-29", "end": "2027-02-19", "budget": 3000, "piggy": "Inconnue"})
-                self.assertEqual(trip.save_trip({"name": "Été à Séoul", "start": "2027-01-29", "end": "2027-02-19", "budget": "3 000,50"}), {"tag": "ete-a-seoul"})
+                self.assertEqual(trip.save_trip({"name": "Été à Séoul", "start": "2027-01-29", "end": "2027-02-19", "budget": "3 000,50"})["tag"], "ete-a-seoul")
                 write.assert_not_called()
                 trip.save_envelope({"name": "Vols", "budget": 900, "tags": "japon-vol"})
                 sid = trip.save_stay({"place": "Tokyo", "checkin": "2027-01-29", "checkout": "2027-02-01", "price": 100})["id"]
@@ -935,8 +943,24 @@ class TripTests(unittest.TestCase):
                 write.assert_not_called()  # ete-a-seoul was never used in Firefly III: nothing to rename
                 trip.save_trip({"name": "Japon", "start": "2027-01-30", "end": "2027-02-19", "budget": 3200, "tag": "tokyo", "piggy": "Projet japon"})
                 write.assert_called_once_with("PUT", "/tags/7", {"tag": "tokyo"})
-                trip.save_trip({"name": "Islande", "start": "2027-07-01", "end": "2027-07-10", "budget": 2000, "reset": True})
-                self.assertEqual(trip.read_plan(trip.read_trip())["stays"], [], "a new trip starts with no stays")
+                iceland = {"name": "Islande", "start": "2027-07-01", "end": "2027-07-10", "budget": 2000, "reset": True}
+                for bad, why in [({"start": "2027-02-10"}, "chevauchent"), ({"tag": "tokyo"}, "sert déjà"), ({"piggy": "Projet japon"}, "tirelire")]:
+                    with self.assertRaisesRegex(ValueError, why):
+                        trip.save_trip({**iceland, "end": "2027-07-10", **bad})
+                new = trip.save_trip(iceland)["id"]
+                self.assertEqual([x["name"] for x in trip.load_all()], ["Japon", "Islande"], "the first trip stays")
+                self.assertEqual(trip.read_trip()["name"], "Japon", "the next to leave is the default")
+                token = trip.SELECTED.set(new)
+                try:
+                    self.assertEqual((trip.read_trip()["name"], trip.read_plan(trip.read_trip())["stays"]), ("Islande", []))
+                finally:
+                    trip.SELECTED.reset(token)
+                trip.run("save_envelope", {"trip": new, "name": "Voiture", "budget": 400, "tags": "islande-voiture"})
+                self.assertEqual([e["name"] for e in trip.read_trip()["envelopes"]], ["Vols"], "written on the named trip only")
+                with self.assertRaisesRegex(ValueError, "introuvable"):
+                    trip.run("delete_trip", {"trip": "nope"})
+                trip.run("delete_trip", {"trip": new})
+                self.assertEqual([x["name"] for x in trip.load_all()], ["Japon"])
                 trip.delete_trip({}); self.assertIsNone(trip.read_trip())
 
     def test_envelopes_are_added_renamed_moved_and_deleted(self):

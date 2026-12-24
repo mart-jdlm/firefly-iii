@@ -14,6 +14,7 @@ The code is split by subject: `firefly` (API access, shared helpers), `figures` 
 import base64
 import datetime as dt
 import gzip
+import functools
 import hashlib
 import json
 import os
@@ -299,7 +300,18 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/goals":
                 return self.reply(200, json.dumps(ttlcache.cached("goals", goals.goals_data)).encode(), "application/json")
             if url.path == "/api/trip":
-                return self.reply(200, json.dumps(ttlcache.cached("trip", trip.trip_data)).encode(), "application/json")
+                chosen = param(url, "id")
+                if chosen and not re.fullmatch(r"[a-z0-9]{1,20}", chosen):
+                    raise BadRequest("Voyage inconnu")
+                value = ttlcache.cached(f"trip:{chosen}" if chosen else "trip", (lambda: trip.trip_data(chosen)) if chosen else trip.trip_data)
+                return self.reply(200, json.dumps(value).encode(), "application/json")
+            if url.path == "/api/trip/room":
+                start = param(url, "start")
+                try:
+                    dt.date.fromisoformat(start)
+                except ValueError:
+                    raise BadRequest("Date invalide") from None
+                return self.reply(200, json.dumps(ttlcache.cached(f"trip:room{start}", lambda: trip.room_for(start))).encode(), "application/json")
             if url.path == "/api/plan":
                 return self.reply(200, json.dumps(ttlcache.cached("plan", plan.plan_data)).encode(), "application/json")
             if url.path == "/api/pea":
@@ -354,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
                 or "application/json" not in (self.headers.get("Content-Type") or "")):
             return self.reply(400, b"bad request", "text/plain")
         piggy = {"create": goals.create_piggy, "update": goals.update_piggy, "move": goals.move_piggy, "delete": goals.delete_piggy}
-        routes = {"/api/piggy": (piggy, ("goals", "alerts", "trip", "taxonomy", "plan")), "/api/plan": (plan.ACTIONS, ("plan",)), "/api/trip": ({a: getattr(trip, f) for a, f in trip.ACTIONS.items()}, lambda name: None if name in trip.FIREFLY_WRITES else ("trip",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion, **manage.ACTIONS["/api/transaction"]}, None),
+        routes = {"/api/piggy": (piggy, ("goals", "alerts", "trip", "taxonomy", "plan")), "/api/plan": (plan.ACTIONS, ("plan",)), "/api/trip": ({a: functools.partial(trip.run, a) for a in trip.ACTIONS}, lambda name: None if name in trip.FIREFLY_WRITES else ("trip",)), "/api/transaction": ({"categorize": transactions.categorize, "create": transactions.create_transaction, "suggest": transactions.apply_suggestion, **manage.ACTIONS["/api/transaction"]}, None),
                   "/api/budget": (manage.ACTIONS["/api/budget"], None), "/api/value": (manage.ACTIONS["/api/value"], None), "/api/bill": (manage.ACTIONS["/api/bill"], None),
                   "/api/own-transfers": ({"run": owntransfers.run}, None)}
         try:

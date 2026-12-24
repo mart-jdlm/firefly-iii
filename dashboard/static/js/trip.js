@@ -19,15 +19,48 @@ let showAll = false;
 
 export async function renderTrip() {
   let d = memo.trip;
-  try { if (!d) d = memo.trip = await json('/api/trip'); } catch (e) { fail($('tMain'), 'Voyage indisponible : ' + e.message, renderTrip); return; }
+  try { if (!d) { d = memo.trip = await json('/api/trip' + (memo.tripId ? '?id=' + memo.tripId : '')); memo.tripId = d.id || null; } } catch (e) { fail($('tMain'), 'Voyage indisponible : ' + e.message, renderTrip); return; }
   if (page !== 'trip') return;
   $('tConfig').hidden = d.configured; $('tMain').hidden = !d.configured;
+  renderTabs(d);
   if (!d.configured) { $('tCreate').onclick = () => openTrip(null, reload); return; }
-  renderHero(d); renderTiles(d); renderLodging(d, reload); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
+  renderHero(d); renderRoom(d); renderTiles(d); renderLodging(d, reload); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
 }
 
 /* after a write: the trip again from the server (its cache was dropped) */
 function reload() { memo.trip = null; renderTrip(); }
+
+/* one button per trip, and one to add another */
+function renderTabs(d) {
+  $('tTabs').hidden = !d.configured;
+  if (!d.configured) return;
+  const open = id => { memo.tripId = id; showAll = false; reload(); };
+  $('tTabs').replaceChildren(...d.trips.map(t => el('button', { type: 'button', className: 'trip-tab' + (t.status === 'after' ? ' past' : ''), 'aria-pressed': t.id === d.id, onclick: () => open(t.id) }, [
+    el('b', { textContent: t.name }), el('small', { textContent: `${t.status === 'during' ? 'en cours' : t.status === 'after' ? 'terminé' : day(t.start)} · ${eur(t.budget)}` })])),
+  el('button', { type: 'button', className: 'trip-tab add', onclick: () => openTrip(d, reload, true) }, [el('b', { textContent: '＋' }), el('small', { textContent: 'Nouveau voyage' })]));
+}
+
+/* before leaving: how much money can go into this trip, and whether its cost fits */
+function renderRoom(d) {
+  const r = d.room;
+  $('tRoom').hidden = !r;
+  if (!r) return;
+  const cost = d.forecast, verdict = cost <= r.easy + 0.5
+    ? ['up', `Le coût prévu (${eur(cost)}) tient sans toucher à ton épargne, avec ${eur(r.easy - cost)} de marge.`]
+    : cost <= r.most + 0.5
+      ? ['warn', `Le coût prévu (${eur(cost)}) demande de prendre ${eur(cost - r.easy)} sur ton épargne libre.`]
+      : ['down', `Le coût prévu (${eur(cost)}) dépasse de ${eur(cost - r.most)} ce que tu peux y mettre sans entamer ta réserve.`];
+  const line = (name, hint, v) => el('div', { className: 'item' }, [el('span', { className: 'name' }, [name, el('small', { textContent: hint })]), el('span', { className: 'amt', textContent: (v < 0 ? '−' : '') + eur(Math.abs(v)) })]);
+  $('tRoomBody').replaceChildren(
+    el('div', { className: 'room-figs' }, [['Sans toucher à l\'épargne', r.easy], ['Au maximum', r.most]].map(([n, v]) => el('div', {}, [el('small', { textContent: n }), el('b', { textContent: eur(v) })]))),
+    el('p', { className: 'room-verdict ' + verdict[0], textContent: verdict[1] }),
+    el('div', { className: 'list' }, [
+      line('Déjà payé', 'réservations de ce voyage', r.spent),
+      line('Dans la tirelire', d.piggy ? `« ${d.piggy.name} »` : 'aucune tirelire liée', r.saved),
+      line('Épargne d\'ici le départ', `${r.months} mois à ton rythme actuel`, r.coming),
+      ...(r.committed >= 1 ? [line('Autres voyages avant celui-ci', 'ce qu\'il leur reste à financer', -r.committed)] : []),
+      line('Épargne libre', `au-delà de la réserve de ${eur(r.reserve)}` + (r.reserved >= 1 ? ` et de ${eur(r.reserved)} en tirelires` : ''), r.free)]));
+}
 
 /* ---------- the top card: one question per phase ---------- */
 

@@ -125,6 +125,13 @@ def projects_part(today: dt.date) -> list[str]:
                    f"manque {eur(funding['missing'])}.")
     out += table(["Enveloppe", "Dépensé", "Prévu"],
                  [[e["name"], eur(e["spent"]), eur(e["budget"])] for e in t.get("envelopes", [])])
+    r = t.get("room")
+    if r:
+        out.append(f"Ce que je peux mettre dans ce voyage : {eur(r['easy'])} sans toucher à mon épargne, "
+                   f"{eur(r['most'])} au maximum.")
+    for other in t.get("trips", []):
+        if other["id"] != t.get("id") and other["status"] != "after":
+            out.append(f"Autre voyage prévu : {other['name']}, du {day(other['start'])} au {day(other['end'])}, budget {eur(other['budget'])}.")
     lodging = t.get("lodging") or {}
     if lodging.get("total"):
         out.append(f"Nuits réservées : {lodging['covered']} sur {lodging['total']}.")

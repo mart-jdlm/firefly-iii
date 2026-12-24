@@ -1,6 +1,7 @@
 /* Voyage page, editing: the trip itself (name, dates, budget, tag, piggy bank), its envelopes, each
    expense (its envelope, or out of the trip), a new expense, and money put aside. Everything goes
    through POST /api/trip (see trip.py) or /api/piggy; Firefly III stays the source of truth. */
+import { json } from './api.js';
 import { el } from './dom.js';
 import { clean, eur, eur2 } from './format.js';
 import { gotoTransactions, memo } from './state.js';
@@ -25,6 +26,7 @@ export async function openTrip(d, reload, fresh = false) {
   const tax = await loading(box, taxonomy);
   if (!tax || !isOpen()) return;
   const v = d && !fresh ? d : null;
+  const adding = !v;
   const start0 = v ? v.start : plus(today(), 60);
   const name = el('input', { type: 'text', maxLength: 60, value: v ? v.name : '', placeholder: 'Japon', autocomplete: 'off' });
   const start = el('input', { type: 'date', value: start0 });
@@ -40,9 +42,22 @@ export async function openTrip(d, reload, fresh = false) {
   end.oninput = showDays; showDays();
   const autoTag = () => { tag.placeholder = slug(name.value) || 'voyage'; };
   name.addEventListener('input', autoTag); autoTag();
+  // for a new trip: what could go into it, at the date chosen
+  const room = el('small', { className: 'fld-help' });
+  let asked = '';
+  const showRoom = async () => {
+    const date = asked = start.value;
+    if (!adding || !date) return;
+    try {
+      const r = await json('/api/trip/room?start=' + date);
+      if (date === asked) room.textContent = `À cette date : ${eur(r.easy)} sans toucher à ton épargne, ${eur(r.most)} au maximum (réserve de ${eur(r.reserve)} gardée).`;
+    } catch { room.textContent = ''; }
+  };
+  start.addEventListener('change', showRoom); showRoom();
 
   // the piggy bank: one of Firefly III's, or a new one
   const current = v ? v.piggy_name : '';
+  // a piggy bank serves one trip at a time
   const names = [...new Set([...(tax.piggies || []), ...(current ? [current] : [])])];
   const piggy = select([['', 'Aucune'], ...names.map(n => [n, n]), ['__new__', '＋ Créer une tirelire']], current);
   const newName = el('input', { type: 'text', maxLength: 60, autocomplete: 'off' });
@@ -50,14 +65,12 @@ export async function openTrip(d, reload, fresh = false) {
   const newBox = el('div', { className: 'edit-row', hidden: true }, [field('Nom de la tirelire', newName), field('Sur le compte', account)]);
   piggy.onchange = () => { newBox.hidden = piggy.value !== '__new__'; if (!newName.value) newName.value = `Voyage ${name.value || ''}`.trim(); };
 
-  const extra = v ? [['Nouveau voyage', async () => { close(); openTrip(d, reload, true); }],
-    ['Supprimer', async () => { await postTrip({ action: 'delete_trip' }); done('Voyage supprimé', reload); }, 'danger',
+  const extra = v ? [['Supprimer', async () => { await postTrip({ action: 'delete_trip' }); memo.tripId = null; done('Voyage supprimé', reload); }, 'danger',
       `Supprimer « ${v.name} » de la page ? Les transactions et les étiquettes restent dans Firefly III.`]] : [];
   form(box, [
-    ...(fresh ? [el('p', { className: 'note', textContent: 'Les hébergements et les choix du voyage actuel seront effacés. Les enveloppes sont gardées : ajuste leurs budgets ensuite.' })] : []),
     field('Destination', name),
     el('div', { className: 'edit-row' }, [field('Départ', start), field('Retour', end)]), days,
-    field('Budget total (€)', budget),
+    field('Budget total (€)', budget), room,
     field('Étiquette Firefly III', tag, v ? 'Les réservations payées avant le départ comptent si elles la portent. La changer la renomme dans Firefly III.'
       : 'Mets-la sur les réservations payées avant le départ (vols, hôtels) : elles compteront dans le voyage.'),
     field('Tirelire', piggy, 'L\'argent mis de côté pour le voyage : la page dit combien il manque et combien épargner par mois.'), newBox,
@@ -66,6 +79,7 @@ export async function openTrip(d, reload, fresh = false) {
     if (isNew && !newName.value.trim()) throw new Error('Il faut un nom de tirelire');
     const out = await postTrip({ action: 'save_trip', name: name.value, start: start.value, end: end.value, budget: budget.value,
       tag: tag.value.trim(), piggy: isNew ? newName.value.trim() : piggy.value, piggy_account: isNew ? account.value : '', reset: fresh });
+    memo.tripId = out.id;
     if (isNew) memo.goals = null;
     memo.tax = null;
     done(!d ? `Voyage créé · étiquette « ${out.tag} »` : fresh ? 'Nouveau voyage prêt' : 'Voyage enregistré', reload);

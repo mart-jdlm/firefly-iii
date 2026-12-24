@@ -1,6 +1,7 @@
 /* Voyage page, accommodation: the trip's nights one by one (paid, booked, not booked yet), the stays,
    and the form that adds or changes one. Stays live in the dashboard's plan file (POST /api/trip),
    their payments are Firefly III transactions of the trip, so what is paid is never typed twice. */
+import { memo } from './state.js';
 import { $, el } from './dom.js';
 import { clean, eur, eur2 } from './format.js';
 import { toast } from './edit.js';
@@ -12,7 +13,7 @@ const nightsWord = n => `${n} nuit${n > 1 ? 's' : ''}`;
 export const STATUS = { paid: 'Payé', partial: 'Acompte versé', unpaid: 'À payer', none: 'Pas réservé' };
 
 export async function postTrip(body) {
-  const r = await fetch('/api/trip', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'dashboard' }, body: JSON.stringify(body) });
+  const r = await fetch('/api/trip', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'dashboard' }, body: JSON.stringify({ trip: memo.tripId, ...body }) });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(out.error || 'erreur ' + r.status);
   return out;

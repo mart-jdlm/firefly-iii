@@ -839,3 +839,17 @@ body.priv .ai-preview{filter:blur(6px)}
 
 /* ===== Accueil : reste à dépenser ===== */
 #ovLeft .kpi{font-size:30px;font-weight:800;letter-spacing:-.03em;text-align:left;margin:6px 0 4px}#ovLeft .kpi.down,#ovLeft .amt.down{color:var(--down)}
+
+/* ===== Voyage : plusieurs voyages, ce qu'on peut y mettre ===== */
+.trip-tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.trip-tabs[hidden]{display:none}
+.trip-tab{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:inherit;font:inherit;cursor:pointer}
+.trip-tab small{color:var(--mute);font-size:12px}
+.trip-tab[aria-pressed=true]{border-color:var(--accent);background:var(--accent2)}
+.trip-tab.past b{color:var(--mute)}
+.trip-tab.add{align-items:center;border-style:dashed}
+.room-figs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.room-figs small{display:block;color:var(--mute);font-size:12.5px;font-weight:600}
+.room-figs b{font-size:26px;font-weight:800;letter-spacing:-.03em}
+.room-verdict{font-size:13.5px;font-weight:600;margin:0 0 6px}
+.room-verdict.up{color:var(--up)}.room-verdict.down{color:var(--down)}.room-verdict.warn{color:var(--c5)}

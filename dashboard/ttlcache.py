@@ -85,7 +85,8 @@ class Cache:
 
     def drop(self, key: str) -> None:
         with self._guard:
-            self._items.pop(key, None)
+            for k in [k for k in self._items if k == key or k.startswith(key + ":")]:
+                del self._items[k]
             self._generation += 1
 
     def __len__(self) -> int:

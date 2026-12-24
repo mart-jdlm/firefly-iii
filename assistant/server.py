@@ -1137,8 +1137,11 @@ def dashboard(path: str, body: dict | None = None):
 
 
 @mcp.tool(annotations=READ_ONLY)
-def trip() -> dict:
-    """The trip of the dashboard's Voyage page, with every figure it shows.
+def trip(trip_id: str | None = None) -> dict:
+    """A trip of the dashboard's Voyage page, with every figure it shows. Without trip_id: the next
+    one to leave. `trips` lists them all (id, name, dates, budget, status). `room` (before leaving)
+    says how much money can go into it: easy (paid + piggy bank + savings expected before leaving,
+    minus trips leaving earlier), most (easy + free savings above the safety reserve).
 
     status: before / during / after; spent (booked before leaving + onsite); still (what the trip
     should still cost) and forecast (spent + still); funding: to_pay, saved on the piggy bank,
@@ -1150,7 +1153,7 @@ def trip() -> dict:
     amount, envelope, booked before leaving, stay); excluded: transactions taken out of the trip.
     {"configured": false} when no trip is defined.
     """
-    data = dashboard("/api/trip")
+    data = dashboard("/api/trip" + (f"?id={urllib.parse.quote(trip_id)}" if trip_id else ""))
     if not data.get("configured"):
         return data
     data.pop("series", None)  # one line per day, for the chart
@@ -1168,14 +1171,15 @@ TRIP_ACTIONS = {"save_trip", "delete_trip", "save_envelope", "move_envelope", "d
 
 @mcp.tool(annotations=WRITE)
 def trip_update(action: str, fields: dict | None = None) -> dict:
-    """Changes the trip of the dashboard's Voyage page, exactly like its forms. Returns the trip
-    afterwards (as the trip tool does). Say what will change and wait for the go-ahead first.
+    """Changes a trip of the dashboard's Voyage page, exactly like its forms. Returns the trip
+    afterwards (as the trip tool does). Always put "trip": the trip's id in fields when there are
+    several. Say what will change and wait for the go-ahead first.
 
     action and its fields:
     - save_trip: name, start, end (YYYY-MM-DD), budget, tag (Firefly III tag; changing it renames
       the tag in Firefly III), piggy (an existing piggy bank name, or a new one with piggy_account,
-      an asset account, to create it with the budget as target), reset (true: a new trip, the old
-      stays are dropped). Give every field, the current values for those that do not change.
+      an asset account, to create it with the budget as target), reset (true: a new trip, added
+      beside the others). Give every field, the current values for those that do not change.
     - delete_trip: no field. The trip leaves the page; Firefly III keeps everything.
     - save_envelope: original (current name, "" for a new one), name, budget, kind ("booking" or
       "onsite"), tags (list), categories (list of Firefly III categories), nights (true for the
@@ -1197,7 +1201,9 @@ def trip_update(action: str, fields: dict | None = None) -> dict:
     if action not in TRIP_ACTIONS:
         raise ToolError(f"Unknown action; one of: {', '.join(sorted(TRIP_ACTIONS))}")
     result = dashboard("/api/trip", {**(fields or {}), "action": action})
-    return {"done": action, **({"result": result} if result else {}), "trip": trip()}
+    chosen = (result or {}).get("id") or (fields or {}).get("trip")
+    return {"done": action, **({"result": result} if result else {}),
+            "trip": trip(None if action == "delete_trip" else chosen)}
 
 
 # ---------- the dashboard: every tab, as the user sees it ----------
