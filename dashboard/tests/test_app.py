@@ -1016,6 +1016,7 @@ class TripTests(unittest.TestCase):
                 token = trip.SELECTED.set(new)
                 try:
                     self.assertEqual((trip.read_trip()["name"], trip.read_plan(trip.read_trip())["stays"]), ("Islande", []))
+                    self.assertEqual(trip.read_trip()["envelopes"], [], "another trip's envelopes and tags are not copied")
                 finally:
                     trip.SELECTED.reset(token)
                 trip.run("save_envelope", {"trip": new, "name": "Voiture", "budget": 400, "tags": "islande-voiture"})

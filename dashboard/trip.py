@@ -718,7 +718,7 @@ def save_trip(body: dict) -> dict:
         old = None  # a broken file: saving the form repairs it
     reset = bool(body.get("reset")) or old is None
     raw = {"name": body.get("name"), "start": body.get("start"), "end": body.get("end"), "budget": body.get("budget"),
-           "tag": body.get("tag"), "piggy": body.get("piggy"), "enveloppes": [] if old is None else [
+           "tag": body.get("tag"), "piggy": body.get("piggy"), "enveloppes": [] if reset else [
                {**e, "nuits": e["nights"]} for e in old["envelopes"]]}  # clean_envelope reads "kind" too
     cfg = clean_trip(raw)
     if not str(body.get("name") or "").strip():
