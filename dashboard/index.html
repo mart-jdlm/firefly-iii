@@ -328,44 +328,54 @@
 
    <!-- Voyage -->
    <section class="page" id="p-trip" hidden>
-    <div class="trip-tabs" id="tTabs" hidden></div>
     <div id="tConfig" class="card mb trip-empty" hidden><h3>Voyage</h3>
      <p class="note">Destination, dates et budget.</p>
      <button class="btn primary" type="button" id="tCreate">＋ Créer un voyage</button></div>
-    <div id="tMain">
+    <div id="tList" hidden>
+     <div class="trip-listhead"><h3>Mes voyages</h3><button class="btn primary small" type="button" id="tNew">＋ Nouveau voyage</button></div>
+     <div id="tNext" class="trip-cards"></div>
+     <section class="card mb" id="tHist" hidden><div id="tHistBody"></div></section>
+    </div>
+    <div id="tMain" hidden>
+     <button class="linkbtn trip-back" type="button" id="tBack">‹ Tous les voyages</button>
      <div class="card hero mb trip-hero">
       <div class="trip-head">
-       <div><div class="label" id="tDates">&nbsp;</div><h2 id="tName">Voyage</h2><button class="linkbtn" type="button" id="tEdit">✎ Modifier le voyage</button></div>
+       <div><h2 id="tName">Voyage</h2><div class="label" id="tDates">&nbsp;</div></div>
        <div class="trip-count" id="tCount"><b>—</b><small>&nbsp;</small></div>
       </div>
       <div class="label" id="tBigLabel">&nbsp;</div>
       <div class="big" id="tBig">—</div>
       <p class="trip-sub" id="tBigSub">&nbsp;</p>
-      <button class="btn small" type="button" id="tSave" hidden>Mettre de côté</button>
       <div class="bstack" id="tStack" role="img"></div>
       <div class="bstack-leg" id="tStackLeg"></div>
+      <div class="trip-actions">
+       <button class="btn primary small" type="button" id="tRowsAdd">＋ Dépense</button>
+       <button class="btn small" type="button" id="tRowsAttach">Rattacher</button>
+       <button class="btn small" type="button" id="tSave" hidden>Mettre de côté</button>
+       <button class="btn small" type="button" id="tEdit">Modifier</button>
+      </div>
      </div>
-     <section class="card mb" id="tRoom" hidden><h3>Ce que tu peux mettre dans ce voyage</h3><div id="tRoomBody"></div></section>
-     <div class="tiles">
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c4)"></span>Réservations</div><div class="kpi" id="tBooked">—</div><span class="pill" id="tBookedN">&nbsp;</span></div>
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--c2)"></span><span id="tOnsiteL">Sur place</span></div><div class="kpi" id="tOnsite">—</div><span class="pill" id="tOnsiteN">&nbsp;</span></div>
-      <div class="card tile"><div class="tag"><span class="dot" style="background:var(--accent)"></span>Reste du budget</div><div class="kpi" id="tLeft">—</div><span class="pill" id="tLeftN">&nbsp;</span></div>
+     <div class="seg2 mb trip-seg" id="tSeg" role="group" aria-label="Parties du voyage"><button type="button" data-t="sum">Résumé</button><button type="button" data-t="spend">Dépenses</button><button type="button" data-t="prep">Préparer</button></div>
+     <div id="tSum">
+      <section class="card mb" id="tTodo"><h3>À faire avant de partir</h3><div class="list" id="tTodoRows"></div></section>
+      <details class="card mb trip-room" id="tRoom" hidden><summary><b>Ce que tu peux mettre dans ce voyage</b><span id="tRoomSum"></span></summary><div id="tRoomBody"></div></details>
+     <section class="card mb" id="tPace" hidden><div class="card-head"><h3>Jour après jour</h3><span class="note" id="tPaceNote"></span></div>
+      <div class="chart"><canvas id="cTrip" role="img" aria-label="Dépenses de chaque jour sur place comparées au budget par jour"></canvas></div>
+      <div class="legend"><span><i style="background:var(--c2)"></i>Dépensé ce jour-là</span><span><i style="background:var(--down)"></i>Au-dessus du budget du jour</span><span><i style="background:var(--c7)"></i>Budget par jour</span></div></section>
+      <section class="card mb" id="tSide"><h3>Par catégorie</h3><div class="list" id="tSideRows"></div></section>
      </div>
+     <div id="tSpend">
+      <section class="card mb"><h3>Dépenses du voyage</h3><p class="note" id="tRowsNote">&nbsp;</p><div class="list" id="tRows"></div></section>
+     </div>
+     <div id="tPrep">
      <section class="card mb" id="tLodge"><div class="card-head"><h3>Hébergement</h3><span class="note" id="tLodgeNote"></span><button class="btn small" type="button" id="tLodgeAdd">＋ Ajouter un hébergement</button></div>
       <div class="nights" id="tNights" aria-label="Les nuits du voyage"></div>
       <div class="nights-leg"><span><i class="night paid"></i>Payée</span><span><i class="night unpaid"></i>Réservée, à payer</span><span><i class="night none"></i>Pas réservée</span></div>
       <div id="tLodgeGaps"></div><div class="list" id="tStays"></div></section>
      <section class="card mb"><div class="card-head"><h3>Programme</h3><span class="note" id="tProgNote"></span><button class="btn small" type="button" id="tProgAdd">＋ Activité</button></div><div class="list" id="tProgRows"></div></section>
      <section class="card mb" id="tEnv"><div class="card-head"><h3>Enveloppes</h3><span class="note" id="tEnvNote"></span><button class="btn small" type="button" id="tEnvAdd">＋ Enveloppe</button></div><div class="env-grid" id="tEnvRows"></div></section>
-     <section class="card mb" id="tPace" hidden><div class="card-head"><h3>Jour après jour</h3><span class="note" id="tPaceNote"></span></div>
-      <div class="chart"><canvas id="cTrip" role="img" aria-label="Dépenses de chaque jour sur place comparées au budget par jour"></canvas></div>
-      <div class="legend"><span><i style="background:var(--c2)"></i>Dépensé ce jour-là</span><span><i style="background:var(--down)"></i>Au-dessus du budget du jour</span><span><i style="background:var(--c7)"></i>Budget par jour</span></div></section>
-     <div class="two">
-      <section class="card" id="tSide"><h3 id="tSideTitle">À prévoir</h3><p class="note" id="tSideNote">&nbsp;</p><div class="list" id="tSideRows"></div></section>
-      <section class="card"><div class="card-head"><h3>Dépenses du voyage</h3><button class="btn small" type="button" id="tRowsAttach">Rattacher</button><button class="btn small" type="button" id="tRowsAdd">＋ Dépense</button></div><p class="note" id="tRowsNote">&nbsp;</p><div class="list" id="tRows"></div></section>
      </div>
     </div>
-    <section class="card mb" id="tHist" hidden><h3>Mes voyages</h3><div id="tHistBody"></div></section>
    </section>
 
    <!-- Récurrent -->

@@ -19,62 +19,104 @@ let showAll = false;
 
 export async function renderTrip() {
   let d = memo.trip;
-  try { if (!d) { d = memo.trip = await json('/api/trip' + (memo.tripId ? '?id=' + memo.tripId : '')); memo.tripId = d.id || null; } } catch (e) { fail($('tMain'), 'Voyage indisponible : ' + e.message, renderTrip); return; }
+  try { if (!d) d = memo.trip = await json('/api/trip' + (memo.tripId ? '?id=' + memo.tripId : '')); }
+  catch (e) { $('tList').hidden = true; $('tMain').hidden = false; fail($('tMain'), 'Voyage indisponible : ' + e.message, renderTrip); return; }
   if (page !== 'trip') return;
-  $('tConfig').hidden = d.configured; $('tMain').hidden = !d.configured;
-  renderTabs(d); renderHistory(d);
+  // first visit: a trip under way opens straight away, otherwise the list
+  if (memo.tripId === undefined) {
+    const now = d.configured && d.trips.find(t => t.status === 'during');
+    memo.tripId = now ? now.id : null;
+    if (now && now.id !== d.id) { memo.trip = null; return renderTrip(); }
+  }
+  $('tConfig').hidden = d.configured;
+  $('tList').hidden = !d.configured || !!memo.tripId;
+  $('tMain').hidden = !d.configured || !memo.tripId;
   if (!d.configured) { $('tCreate').onclick = () => openTrip(null, reload); return; }
+  if (!memo.tripId) { renderList(d); return; }
+  memo.tripId = d.id;
+  $('tBack').onclick = () => show(null);
   const over = d.status === 'after';
   $('tLodge').hidden = over && !d.lodging.stays.length;
   $('tProgRows').closest('.card').hidden = over && !d.program.length;
   $('tEnvRows').closest('.card').hidden = over && !d.envelopes;
-  renderHero(d); renderRoom(d); renderTiles(d); renderLodging(d, reload); renderProgram(d); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
+  renderSegments(d); renderHero(d); renderTodo(d); renderRoom(d); renderLodging(d, reload); renderProgram(d); renderEnvelopes(d); renderPace(d); renderSide(d); renderRows(d);
 }
 
 /* after a write: the trip again from the server (its cache was dropped) */
 function reload() { memo.trip = null; memo.tripHistory = null; renderTrip(); }
 
-/* one button per trip, and one to add another */
-function renderTabs(d) {
-  $('tTabs').hidden = !d.configured;
-  if (!d.configured) return;
-  const open = id => { memo.tripId = id; showAll = false; reload(); };
-  $('tTabs').replaceChildren(...d.trips.map(t => el('button', { type: 'button', className: 'trip-tab' + (t.status === 'after' ? ' past' : ''), 'aria-pressed': t.id === d.id, onclick: () => open(t.id) }, [
-    el('b', { textContent: t.name }), el('small', { textContent: `${t.status === 'during' ? 'en cours' : t.status === 'after' ? 'terminé' : day(t.start)} · ${eur(t.budget)}` })])),
-  el('button', { type: 'button', className: 'trip-tab add', onclick: () => openTrip(d, reload, true) }, [el('b', { textContent: '＋' }), el('small', { textContent: 'Nouveau voyage' })]));
+function show(id) { memo.tripId = id; memo.tripTab = 'sum'; showAll = false; reload(); window.scrollTo(0, 0); }
+
+/* a trip still to prepare has three parts; a finished one is read in one go */
+function renderSegments(d) {
+  const over = d.status === 'after', tab = memo.tripTab || 'sum';
+  $('tSeg').hidden = over;
+  $('tSum').hidden = !over && tab !== 'sum';
+  $('tSpend').hidden = !over && tab !== 'spend';
+  $('tPrep').hidden = !over && tab !== 'prep';
+  $('tSeg').querySelectorAll('button').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.t === tab);
+    b.onclick = () => { memo.tripTab = b.dataset.t; renderSegments(d); if (b.dataset.t === 'sum') renderPace(d); };
+  });
 }
 
-/* every trip already made, and what they add up to */
-async function renderHistory(d) {
+/* ---------- the list: what is coming, then what was made and what it cost ---------- */
+
+const openable = (t, cls, kids) => el('div', { className: cls, tabIndex: 0, role: 'button', onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); } }, kids);
+
+async function renderList(d) {
+  $('tNew').onclick = () => openTrip(d, reload, true);
+  const next = d.trips.filter(t => t.status !== 'after');
+  const card = (t, full) => {
+    const when = t.status === 'during' ? 'En cours' : `J-${Math.round((new Date(t.start + 'T12:00:00') - new Date(new Date().toLocaleDateString('sv-SE') + 'T12:00:00')) / 864e5)}`;
+    const kids = [el('div', { className: 'trip-card-top' }, [el('span', {}, [el('b', { textContent: t.name }), el('small', { textContent: `${day(t.start)} – ${day(t.end)} ${t.end.slice(0, 4)}` })]), el('span', { className: 'trip-when', textContent: when })])];
+    if (full && t.budget) {
+      const track = el('div', { className: 'track' }, [el('span')]);
+      track.firstChild.style.cssText = `width:${Math.min(full.spent / t.budget * 100, 100)}%;background:var(${full.spent > t.budget ? '--down' : '--c4'})`;
+      const f = full.funding;
+      kids.push(track, el('small', { textContent: `${eur(full.spent)} payés sur ${eur(t.budget)}` + (f && f.missing !== null && t.status === 'before' ? (f.missing > 0 ? ` · ${eur(f.missing)} à financer` : ' · budget couvert') : '') }));
+    }
+    return openable(t, 'card trip-card', kids);
+  };
+  $('tNext').replaceChildren(...(next.length ? next.map(t => card(t)) : [el('p', { className: 'note', textContent: 'Aucun voyage à venir.' })]));
+  renderHistory();
+  const full = await Promise.all(next.map(t => json('/api/trip?id=' + t.id).catch(() => null)));
+  if (page === 'trip' && !memo.tripId && next.length) $('tNext').replaceChildren(...next.map((t, i) => card(t, full[i])));
+}
+
+/* every trip already made, year by year, and where the money goes */
+async function renderHistory() {
   $('tHist').hidden = true;
-  if (!d.configured || !d.trips.some(t => t.status !== 'before')) return;
   let h;
   try { h = memo.tripHistory || (memo.tripHistory = await json('/api/trip/history')); } catch { return; }
-  if (page !== 'trip' || !h.trips.length) return;
-  const year = String(new Date().getFullYear()), mine = h.trips.filter(t => t.start.startsWith(year));
-  const sum = list => list.reduce((a, t) => a + t.spent, 0), days = h.trips.reduce((a, t) => a + t.days, 0);
-  const cats = {};
-  h.trips.forEach(t => t.categories.forEach(([n, v]) => { cats[n] = (cats[n] || 0) + v; }));
-  const ranked = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6), max = ranked.length ? ranked[0][1] : 1;
-  const rows = [el('p', { className: 'split-total' }, [el('b', { textContent: eur(sum(mine)) }), ` en ${year} · ${plural(mine.length, 'voyage')}`]),
-    el('p', { className: 'note', textContent: `${plural(h.trips.length, 'voyage')} suivi${h.trips.length > 1 ? 's' : ''} : ${eur(sum(h.trips))}, soit ${eur(sum(h.trips) / h.trips.length)} par voyage et ${eur(sum(h.trips) / days)} par jour.` })];
-  const list = [];
-  h.trips.forEach(t => list.push(el('div', { className: 'item click', tabIndex: 0, onclick: () => { memo.tripId = t.id; reload(); window.scrollTo(0, 0); } }, [
-    el('span', { className: 'name' }, [t.name, el('small', { textContent: `${day(t.start)} ${t.start.slice(0, 4)} · ${plural(t.days, 'jour')} · ${eur(t.per_day)} par jour` })]),
-    el('span', { className: 'amt', textContent: eur(t.spent) })])));
-  list.push(el('div', { className: 'sep', textContent: 'Où part l\'argent en voyage' }));
-  ranked.forEach(([n, v]) => {
-    list.push(el('div', { className: 'item' }, [el('span', { className: 'name', textContent: n }), el('span', { className: 'amt', textContent: eur(v) })]));
-    const bar = el('div', { className: 'sub' }, [el('span')]); bar.firstChild.style.cssText = `width:${Math.max(v, 0) / max * 100}%;background:var(--c2)`; list.push(bar);
+  const past = h.trips.filter(t => t.end < new Date().toLocaleDateString('sv-SE'));
+  if (page !== 'trip' || memo.tripId || !past.length) return;
+  const sum = list => list.reduce((a, t) => a + t.spent, 0);
+  const out = [];
+  [...new Set(past.map(t => t.start.slice(0, 4)))].forEach(year => {
+    const mine = past.filter(t => t.start.startsWith(year)), days = mine.reduce((a, t) => a + t.days, 0);
+    out.push(el('div', { className: 'trip-year' }, [el('b', { textContent: year }), el('span', { textContent: `${plural(mine.length, 'voyage')} · ${eur(sum(mine) / days)} par jour` }), el('b', { textContent: eur(sum(mine)) })]));
+    mine.forEach(t => out.push(openable(t, 'item click', [
+      el('span', { className: 'name' }, [t.name, el('small', { textContent: `${day(t.start)} · ${plural(t.days, 'jour')} · ${eur(t.per_day)} par jour` })]),
+      el('span', { className: 'amt', textContent: eur(t.spent) }), el('span', { className: 'trip-go', textContent: '›', 'aria-hidden': 'true' })])));
   });
-  $('tHistBody').replaceChildren(...rows, el('div', { className: 'list' }, list));
+  const cats = {};
+  past.forEach(t => t.categories.forEach(([n, v]) => { cats[n] = (cats[n] || 0) + v; }));
+  const ranked = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6), max = ranked.length ? ranked[0][1] : 1;
+  const bars = [];
+  ranked.forEach(([n, v]) => {
+    bars.push(el('div', { className: 'item' }, [el('span', { className: 'name', textContent: n }), el('span', { className: 'amt', textContent: eur(v) })]));
+    const bar = el('div', { className: 'sub' }, [el('span')]); bar.firstChild.style.cssText = `width:${Math.max(v, 0) / max * 100}%;background:var(--c2)`; bars.push(bar);
+  });
+  $('tHistBody').replaceChildren(el('div', { className: 'list' }, out),
+    el('details', { className: 'trip-cats' }, [el('summary', { textContent: 'Où part l\'argent en voyage' }), el('div', { className: 'list' }, bars)]));
   $('tHist').hidden = false;
 }
 
 /* before leaving: how much money can go into this trip, and whether its cost fits */
 function renderRoom(d) {
   const r = d.room;
-  $('tRoom').hidden = !r;
+  $('tRoom').hidden = !r || d.status !== 'before';
   if (!r) return;
   const cost = d.forecast, verdict = cost <= r.easy + 0.5
     ? ['up', `Le coût prévu (${eur(cost)}) tient sans toucher à ton épargne, avec ${eur(r.easy - cost)} de marge.`]
@@ -82,6 +124,10 @@ function renderRoom(d) {
       ? ['warn', `Le coût prévu (${eur(cost)}) demande de prendre ${eur(cost - r.easy)} sur ton épargne libre.`]
       : ['down', `Le coût prévu (${eur(cost)}) dépasse de ${eur(cost - r.most)} ce que tu peux y mettre sans entamer ta réserve.`];
   const line = (name, hint, v) => el('div', { className: 'item' }, [el('span', { className: 'name' }, [name, el('small', { textContent: hint })]), el('span', { className: 'amt', textContent: (v < 0 ? '−' : '') + eur(Math.abs(v)) })]);
+  // folded while the trip fits: the sum is enough then
+  $('tRoom').open = verdict[0] !== 'up';
+  $('tRoomSum').textContent = `jusqu'à ${eur(r.most)}`;
+  $('tRoomSum').className = verdict[0];
   $('tRoomBody').replaceChildren(
     el('div', { className: 'room-figs' }, [['Sans toucher à l\'épargne', r.easy], ['Au maximum', r.most]].map(([n, v]) => el('div', {}, [el('small', { textContent: n }), el('b', { textContent: eur(v) })]))),
     el('p', { className: 'room-verdict ' + verdict[0], textContent: verdict[1] }),
@@ -140,7 +186,7 @@ function renderHero(d) {
   $('tEdit').onclick = () => openTrip(d, reload);
   $('tSave').hidden = !(d.piggy && d.status !== 'after');
   $('tSave').onclick = () => openSave(d, reload);
-  $('tDates').textContent = `Du ${longDay(d.start)} au ${longDay(d.end)} · ${plural(d.days, 'jour')}`;
+  $('tDates').textContent = `${day(d.start)} – ${longDay(d.end)} · ${plural(d.days, 'jour')}`;
   const [count, under] = d.status === 'before' ? [`J-${d.days_to_go}`, d.days_to_go > 1 ? 'avant le départ' : 'départ demain']
     : d.status === 'during' ? [`Jour ${d.day}`, `sur ${d.days}`] : ['Fini', 'bon retour'];
   $('tCount').replaceChildren(el('b', { textContent: count }), el('small', { textContent: under }));
@@ -193,29 +239,6 @@ function renderHero(d) {
     const i = el('i', { className: c === 'todo' ? 'todo' : c === 'free' ? 'free' : '' }); if (fill(c)) i.style.cssText = fill(c);
     return el('span', {}, [i, n, el('b', { textContent: eur(v) })]);
   }), el('span', { className: 'of', textContent: d.budget ? `sur ${eur(d.budget)} · ${Math.round(d.spent / d.budget * 100)} % dépensé` : '' }));
-}
-
-/* ---------- three tiles ---------- */
-
-function renderTiles(d) {
-  const nBooked = d.rows.filter(r => r.booked).length;
-  $('tBooked').textContent = eur(d.booked);
-  const toBook = d.status === 'after' ? 0 : d.to_book;
-  pill('tBookedN', toBook >= 1 ? `jusqu'à ${eur(toBook)} encore à réserver` : nBooked ? `${plural(nBooked, 'paiement')} avant le départ` : 'rien de réservé', toBook >= 1 ? 'warn' : nBooked ? true : null);
-  if (d.status === 'before') {
-    $('tOnsiteL').textContent = 'Par jour sur place';
-    $('tOnsite').textContent = eur(d.daily_budget);
-    pill('tOnsiteN', `${eur(d.daily_pool)} pour ${plural(d.days, 'jour')}`);
-  } else {
-    $('tOnsiteL').textContent = 'Dépensé sur place';
-    $('tOnsite').textContent = eur(d.daily_spent);
-    const avg = d.daily_spent / Math.max(d.day, 1);
-    pill('tOnsiteN', `${eur(avg)} /jour pour ${eur(d.daily_budget)} prévus`, avg <= d.daily_budget + 0.5);
-  }
-  $('tLeft').closest('.tile').hidden = !d.budget;
-  $('tLeft').textContent = d.remaining < 0 ? '−' + eur(-d.remaining) : eur(d.remaining);
-  pill('tLeftN', d.status === 'during' && d.projected ? `à ce rythme, ${eur(d.projected)} au total` : `sur ${eur(d.budget)}`,
-    d.remaining < 0 ? false : d.status === 'during' ? (d.projected <= d.budget ? true : 'warn') : null);
 }
 
 /* ---------- envelopes ---------- */
@@ -284,7 +307,7 @@ async function toggleOpen(e) {
 /* ---------- day by day (during and after) ---------- */
 
 function renderPace(d) {
-  const show = d.status !== 'before';
+  const show = d.status !== 'before' && d.budget > 0;  // without a budget there is nothing to compare the days with
   $('tPace').hidden = !show;
   if (!show) { if (charts.cTrip) { charts.cTrip.destroy(); delete charts.cTrip; } return; }
   const s = d.series.filter(x => x.day !== null), over = css('--down'), ok = css('--c2');
@@ -300,45 +323,45 @@ function renderPace(d) {
       y: { beginAtZero: true, grid: { color: css('--line') }, border: { display: false }, ticks: { color: css('--mute'), callback: v => eur(v), maxTicksLimit: 5 } } } } });
 }
 
-/* ---------- side card: to-do before leaving, categories after ---------- */
+/* ---------- what is left to do before leaving, and where the money went ---------- */
 
-function todo(icon, title, text, tone) {
-  return el('div', { className: 'item todo-item' + (tone ? ' ' + tone : '') }, [el('div', { className: 'bubble', innerHTML: glyph(icon) }), el('span', { className: 'name' }, [el('b', { textContent: title }), el('small', { textContent: text })])]);
+function todo(icon, title, text, tab) {
+  const open = () => { memo.tripTab = tab; renderTrip(); window.scrollTo(0, 0); };
+  return el('div', { className: 'item todo-item warn' + (tab ? ' click' : ''), ...(tab ? { onclick: open, tabIndex: 0 } : {}) },
+    [el('div', { className: 'bubble', innerHTML: glyph(icon) }), el('span', { className: 'name' }, [el('b', { textContent: title }), el('small', { textContent: text })]),
+      ...(tab ? [el('span', { className: 'trip-go', textContent: '›', 'aria-hidden': 'true' })] : [])]);
+}
+
+/* only what still needs doing: what is settled is not listed */
+function renderTodo(d) {
+  $('tTodo').hidden = d.status !== 'before';
+  if (d.status !== 'before') return;
+  const items = [], f = d.funding;
+  (d.envelopes || []).filter(e => e.kind === 'booking' && !e.lodging && e.name !== UNSORTED && e.state !== 'settled').forEach(e => {
+    if (!e.spent) items.push(todo('•', `À réserver : ${e.name}`, `${eur(e.budget)} prévus`, 'prep'));
+    else if (e.expected >= 1) items.push(todo('•', `${e.name} : achats restants`, `${eur(e.spent)} payés, jusqu'à ${eur(e.expected)} de plus`, 'prep'));
+  });
+  const L = d.lodging, left = L.total - L.covered;
+  if (left) items.push(todo('•', `${left} nuit${left > 1 ? 's' : ''} à réserver`, L.gaps.map(([a, b]) => a === b ? `le ${day(a)}` : `du ${day(a)} au ${day(b)}`).join(', '), 'prep'));
+  L.stays.filter(s => s.due >= 0.5).forEach(s => items.push(todo('•', `${s.on_site ? 'À payer sur place' : 'À payer'} : ${s.place}`, `${eur2(s.due)} sur ${eur2(s.price)}`, 'prep')));
+  if (f && f.missing > 0) items.push(todo('•', `Mettre ${eur(f.per_month)} de côté par mois`, `« ${d.piggy.name} », ${eur(f.missing)} manquants`));
+  const loose = (d.envelopes || []).find(e => e.name === UNSORTED);
+  if (loose) items.push(todo('!', `${eur(loose.spent)} hors enveloppe`, 'À classer', 'spend'));
+  if (!d.envelopes) items.push(todo('•', 'Découper le budget en enveloppes', 'Vols, hébergement, repas…', 'prep'));
+  $('tTodoRows').replaceChildren(...(items.length ? items : [el('div', { className: 'empty', textContent: 'Tout est prêt.' })]),
+    el('p', { className: 'note', textContent: `Sur place : ${eur(d.daily_budget)} par jour.` }));
 }
 
 function renderSide(d) {
-  if (d.status === 'before') {
-    $('tSideTitle').textContent = 'Avant de partir';
-    const items = [], f = d.funding;
-    (d.envelopes || []).filter(e => e.kind === 'booking' && !e.lodging && e.name !== UNSORTED).forEach(e => items.push(e.state === 'settled'
-      ? todo('✅', `${e.name} : payé`, `${eur(e.spent)} sur ${eur(e.budget)} prévus`, 'done')
-      : e.spent ? todo('•', `${e.name} : achats restants`, `${eur(e.spent)} payés, jusqu'à ${eur(e.expected)} de plus`, 'warn')
-        : todo('•', `À réserver : ${e.name}`, `${eur(e.budget)} prévus`, 'warn')));
-    const L = d.lodging, left = L.total - L.covered;
-    items.push(left ? todo('•', `${left} nuit${left > 1 ? 's' : ''} à réserver`, L.gaps.map(([a, b]) => a === b ? `le ${day(a)}` : `du ${day(a)} au ${day(b)}`).join(', '), 'warn')
-      : todo('✅', 'Nuits réservées', `${L.total} nuits, ${L.paid} payées`, 'done'));
-    L.stays.filter(s => s.due >= 0.5).forEach(s => items.push(todo('•', `${s.on_site ? 'À payer sur place' : 'À payer'} : ${s.place}`, `${eur2(s.due)} sur ${eur2(s.price)}, du ${day(s.checkin)} au ${day(s.checkout)}`, '')));
-    if (f && f.missing !== null) items.push(f.missing > 0
-      ? todo('•', `Épargne : ${eur(f.per_month)} par mois`, `« ${d.piggy.name} », ${eur(f.missing)} manquants`, 'warn')
-      : todo('✅', 'Financement complet', `« ${d.piggy.name} » couvre le reste à payer`, 'done'));
-    const loose = (d.envelopes || []).find(e => e.name === UNSORTED);
-    if (loose) items.push(todo('!', `${eur(loose.spent)} hors enveloppe`, 'À classer dans « Dépenses du voyage »', 'warn'));
-    if (!d.envelopes) items.push(todo('•', 'Budget sans enveloppes', 'Ajouter des enveloppes (vols, hébergement, repas) pour suivre le reste à réserver'));
-    items.push(todo('•', `${eur(d.daily_budget)} par jour sur place`, d.envelopes ? 'Enveloppes sur place et budget hors enveloppe, par jour' : 'Budget moins réservations, par jour'));
-    $('tSideNote').textContent = `Départ le ${longDay(d.start)}`;
-    $('tSideRows').replaceChildren(...items);
-    return;
-  }
-  $('tSideTitle').textContent = 'Par catégorie';
-  $('tSideNote').textContent = 'Réservations comprises.';
   const cats = d.categories, max = cats.length ? cats[0][1] : 1, rows = [];
+  $('tSide').hidden = d.status === 'before' || !cats.length;
   cats.forEach(([n, v], i) => {
     const c = css(['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'][i % 6]), dot = el('span', { className: 'dot' }); dot.style.background = c;
     rows.push(el('div', { className: 'item click', title: 'Voir les transactions', onclick: () => gotoTransactions({ cat: n === '(sans catégorie)' ? '__none__' : n, period: 'custom', from: d.start, to: d.end }) },
       [dot, el('span', { className: 'name', textContent: n }), el('span', { className: 'amt', textContent: eur(v) })]));
     const sub = el('div', { className: 'sub' }, [el('span')]); sub.firstChild.style.cssText = `width:${v / max * 100}%;background:${c}`; rows.push(sub);
   });
-  $('tSideRows').replaceChildren(...(rows.length ? rows : [el('div', { className: 'empty', textContent: 'Aucune dépense pour le moment' })]));
+  $('tSideRows').replaceChildren(...rows);
 }
 
 /* ---------- the expenses, bookings first ---------- */

@@ -432,8 +432,7 @@ body.loading::before{content:"";position:fixed;left:0;top:0;height:3px;width:40%
 .env-hint{font-size:12.5px;color:var(--mute);margin-top:8px}.env-hint.down{color:var(--down)}.env-hint.warn{color:var(--warn)}
 .todo-item .name{white-space:normal}.todo-item.warn .bubble{background:var(--warnbg)}.todo-item.done .bubble{background:var(--upbg)}.todo-item.done b{color:var(--mute);font-weight:600}
 @media(max-width:760px){.trip-head h2{font-size:20px}.env-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.env{padding:12px}.env-amt b{font-size:16px}.env-hint{font-size:12px}.bstack-leg .of{margin-left:0;width:100%}}
-.card-head #tLodgeAdd,.card-head #tEnvAdd,.card-head #tRowsAdd{margin-left:auto}
-#tEdit{display:block;margin-top:4px}#tSave{margin:-4px 0 14px}
+.card-head #tLodgeAdd,.card-head #tEnvAdd{margin-left:auto}
 .trip-empty{padding:28px}.trip-empty .note{max-width:560px}
 .env.click{cursor:pointer;transition:border-color .15s}.env.click:hover,.env.click:focus-visible{border-color:var(--accent)}
 .env-top .edit-pen{color:var(--mute);font-size:13px}
@@ -841,13 +840,6 @@ body.priv .ai-preview{filter:blur(6px)}
 #ovLeft .kpi{font-size:30px;font-weight:800;letter-spacing:-.03em;text-align:left;margin:6px 0 4px}#ovLeft .kpi.down,#ovLeft .amt.down{color:var(--down)}
 
 /* ===== Voyage : plusieurs voyages, ce qu'on peut y mettre ===== */
-.trip-tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
-.trip-tabs[hidden]{display:none}
-.trip-tab{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:inherit;font:inherit;cursor:pointer}
-.trip-tab small{color:var(--mute);font-size:12px}
-.trip-tab[aria-pressed=true]{border-color:var(--accent);background:var(--accent2)}
-.trip-tab.past b{color:var(--mute)}
-.trip-tab.add{align-items:center;border-style:dashed}
 .room-figs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .room-figs small{display:block;color:var(--mute);font-size:12.5px;font-weight:600}
 .room-figs b{font-size:26px;font-weight:800;letter-spacing:-.03em}
@@ -867,3 +859,24 @@ body.priv .ai-preview{filter:blur(6px)}
 .pick{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.pick small{display:block;color:var(--mute);font-size:12px}.pick b{flex:none}
 
 .sheet input[type=search], input[aria-label="Chercher une dépense"]{width:100%;height:42px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;padding:0 12px;margin-bottom:8px;font-size:16px}
+
+/* trips: a list, then one trip at a time */
+.trip-listhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.trip-listhead h3{margin:0}
+.trip-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:16px}
+.trip-card{display:flex;flex-direction:column;gap:10px;cursor:pointer;padding:18px 20px}
+.trip-card:hover,.trip-card:focus-visible{border-color:var(--accent)}
+.trip-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.trip-card-top b{display:block;font-size:19px;font-weight:750;letter-spacing:-.02em}
+.trip-card small{color:var(--mute);font-size:13px}
+.trip-card .track{height:7px}
+.trip-when{flex:none;background:var(--accent2);color:var(--accent);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:700}
+.trip-year{display:flex;align-items:baseline;gap:10px;padding:14px 0 6px;border-bottom:1px solid var(--line)}
+.trip-year:first-child{padding-top:0}.trip-year b{font-size:18px;font-weight:800}.trip-year span{flex:1;color:var(--mute);font-size:12.5px}
+.trip-go{color:var(--mute);font-size:18px;margin-left:8px}
+.trip-cats{margin-top:14px}.trip-cats summary,.trip-room summary{cursor:pointer;min-height:32px;font-weight:650}
+.trip-back{min-height:40px;margin-bottom:6px}
+.trip-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.trip-seg[hidden]{display:none}
+.trip-seg{display:flex}.trip-seg button{flex:1;min-height:40px}
+.trip-room summary{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.trip-room summary span{flex:none;font-weight:750}.trip-room summary span.up{color:var(--up)}.trip-room summary span.warn{color:var(--c5)}.trip-room summary span.down{color:var(--down)}
